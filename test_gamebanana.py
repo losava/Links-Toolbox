@@ -239,9 +239,50 @@ def test_install_checks():
     print('ok install checks')
 
 
+def test_wheel_steps():
+    """Windows notches, a trackpad's small deltas, and Linux button 4 and 5."""
+    import theme
+    assert theme.wheel_steps(120, None, 0) == (-1, 0)
+    assert theme.wheel_steps(-120, None, 0) == (1, 0)
+    assert theme.wheel_steps(40, None, 0) == (0, 40)
+    assert theme.wheel_steps(80, None, 40) == (-1, 0)
+    acc = 0
+    total = 0
+    for _ in range(12):
+        step, acc = theme.wheel_steps(10, None, acc)
+        total += step
+    assert total == -1 and acc == 0
+    step, acc = theme.wheel_steps(-30, None, 0)
+    assert step == 0 and acc == -30
+    step, acc = theme.wheel_steps(-100, None, acc)
+    assert step == 1 and acc == -10
+    assert theme.wheel_steps(0, 4, 99) == (-1, 0)
+    assert theme.wheel_steps(0, 5, 0) == (1, 0)
+
+    # the binding: a wheel event over a child of the list scrolls that list, once
+    import tkinter as tk
+    root = tk.Tk()
+    root.geometry('320x220')
+    got = []
+    frame = tk.Frame(root, width=280, height=160)
+    frame.pack_propagate(False)
+    frame.pack()
+    child = tk.Label(frame, text='card')
+    child.pack(fill='both', expand=True)
+    theme.attach_wheel(frame, got.append, cover_children=True)
+    root.update()
+    frame.event_generate('<Enter>')
+    child.event_generate('<MouseWheel>', delta=120)
+    root.update()
+    assert got == [-1], got
+    root.destroy()
+    print('ok wheel')
+
+
 if __name__ == '__main__':
     test_urls_and_parse()
     test_lists_use_the_fake_fetch()
     test_pictures_and_cache()
     test_install_checks()
+    test_wheel_steps()
     print('ok')

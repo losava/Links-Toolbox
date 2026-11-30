@@ -319,6 +319,12 @@ class Browser(ttk.Frame):
         self._featured = []
         self._featured_i = 0
         self._stat_labels = {}
+        self._records = []
+        self.view = 'big'          # big: the wide cards. grid: smaller rounded cards
+        self._cols = None
+        self._scroll_at = 0.0
+        self._body_size = None
+        self._region_job = None
         self._jobs = queue.Queue()
         self._thumbs = queue.Queue()
         self._thumb_thread = None
@@ -327,7 +333,8 @@ class Browser(ttk.Frame):
         head.pack(fill='x')
         ttk.Label(head, text='Discover mods', font=(theme.FAMILY, 16, 'bold'), foreground=theme.GOLD).pack(
             side='left')
-        ttk.Button(head, text='Open GameBanana', command=lambda: self.open_url(GAME_PAGE)).pack(side='right')
+        theme.PillButton(head, text='Open GameBanana', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                         command=lambda: self.open_url(GAME_PAGE)).pack(side='right')
 
         paste = ttk.Frame(self, padding=(16, 10, 16, 0))
         paste.pack(fill='x')
@@ -336,7 +343,7 @@ class Browser(ttk.Frame):
         entry = ttk.Entry(paste, textvariable=self.paste_var)
         entry.pack(side='left', fill='x', expand=True, padx=8)
         entry.bind('<Return>', lambda _e: self.add_pasted())
-        ttk.Button(paste, text='Add', style='Gold.TButton', command=self.add_pasted).pack(side='left')
+        theme.PillButton(paste, text='Add', primary=True, command=self.add_pasted).pack(side='left')
         ttk.Label(self, text='Paste a mod\'s GameBanana page. The file is checked, then added like any other mod.',
                   foreground=theme.MUTED).pack(anchor='w', padx=16, pady=(4, 0))
 
@@ -346,16 +353,23 @@ class Browser(ttk.Frame):
         search = ttk.Entry(find, textvariable=self.search_var)
         search.pack(side='left', fill='x', expand=True)
         search.bind('<Return>', lambda _e: self.run_search())
-        ttk.Button(find, text='Search', command=self.run_search).pack(side='left', padx=(8, 0))
-        ttk.Button(find, text='Clear', command=self.clear_search).pack(side='left', padx=(6, 0))
+        theme.PillButton(find, text='Search', fill=theme.mix(theme.PANEL, theme.HOVER, 0.5),
+                         command=self.run_search).pack(side='left', padx=(8, 0))
+        theme.PillButton(find, text='Clear', command=self.clear_search).pack(side='left', padx=(6, 0))
 
-        sorts = ttk.Frame(self, padding=(16, 10, 16, 0))
+        sorts = theme.FlowBar(self, padding=(16, 10, 16, 0))
         sorts.pack(fill='x')
         self.sort_buttons = {}
         for key, label, sort in SORTS:
-            btn = ttk.Button(sorts, text=label, command=lambda s=sort: self.pick_sort(s))
-            btn.pack(side='left', padx=(0, 6))
+            btn = theme.PillButton(sorts, text=label, fill=theme.mix(theme.PANEL, theme.GOLD, 0.18),
+                                   command=lambda s=sort: self.pick_sort(s))
+            btn.grid(row=0, column=len(self.sort_buttons))
             self.sort_buttons[sort] = btn
+        self.view_big = theme.PillButton(sorts, text='Big', command=lambda: self.set_view('big'))
+        self.view_cards = theme.PillButton(sorts, text='Cards', fill=theme.mix(theme.PANEL, theme.SELECT, 0.4),
+                                          command=lambda: self.set_view('grid'))
+        self.view_big.grid(row=0, column=len(SORTS))
+        self.view_cards.grid(row=0, column=len(SORTS) + 1)
         self._paint_sort()
 
         self.status = ttk.Label(self, text='Open this page to load mods.', foreground=theme.MUTED, padding=(16, 8))
@@ -364,11 +378,12 @@ class Browser(ttk.Frame):
         # footer first, so it stays under the whole list (packing it after the list put it on the first card)
         pager = ttk.Frame(self, padding=(16, 10))
         pager.pack(side='bottom', fill='x')
-        self.prev_btn = ttk.Button(pager, text='Previous', command=lambda: self.turn(-1))
+        self.prev_btn = theme.PillButton(pager, text='Previous', command=lambda: self.turn(-1))
         self.prev_btn.pack(side='left')
         self.page_label = ttk.Label(pager, text='Page 1', foreground=theme.SOFT)
         self.page_label.pack(side='left', padx=12)
-        self.next_btn = ttk.Button(pager, text='Next', command=lambda: self.turn(1))
+        self.next_btn = theme.PillButton(pager, text='Next', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                                        command=lambda: self.turn(1))
         self.next_btn.pack(side='left')
 
         wrap = ttk.Frame(self, padding=(10, 0, 10, 0))
@@ -380,11 +395,10 @@ class Browser(ttk.Frame):
         self.canvas.pack(side='left', fill='both', expand=True)
         self.body = ttk.Frame(self.canvas)
         self._window = self.canvas.create_window((0, 0), window=self.body, anchor='nw')
-        self.body.bind('<Configure>', lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox('all')))
-        self.canvas.bind('<Configure>', lambda e: self.canvas.itemconfigure(self._window, width=e.width))
-        self.canvas.bind('<Button-4>', lambda _e: self.canvas.yview_scroll(-3, 'units'))
-        self.canvas.bind('<Button-5>', lambda _e: self.canvas.yview_scroll(3, 'units'))
-        self.canvas.bind('<MouseWheel>', self._wheel)
+        self.body.bind('<Configure>', self._on_body_configure)
+        self.canvas.bind('<Configure>', self._on_canvas_configure)
+        theme.clip_canvas(self.canvas)
+        theme.attach_wheel(wrap, self._scroll, cover_children=True)
 
         self.featured_box = ttk.Frame(self.body, padding=(6, 4, 6, 0))
         self.cards = ttk.Frame(self.body, padding=(6, 4))
@@ -472,7 +486,9 @@ class Browser(ttk.Frame):
                 return
             self.count = result['count']
             self.per_page = result['per_page'] or PER_PAGE
-            self._show_cards(result['records'], gen)
+            self._records = result['records']
+            self._cols = None
+            self._show_cards(self._records, gen)
             if query:
                 what = f'Search: {query}'
             else:
@@ -515,55 +531,142 @@ class Browser(ttk.Frame):
                     continue
                 card['downloads'] = n
                 try:
-                    lab.configure(text=stat_line(card))
+                    if hasattr(lab, 'show'):
+                        lab.show(card)
+                    else:
+                        lab.configure(text=stat_line(card))
                 except tk.TclError:
                     pass
         self._run(work, done)
 
+    def set_view(self, mode):
+        """Big keeps the wide cards. Cards is the smaller grid. The list itself is not fetched again."""
+        if mode == self.view and self.cards.winfo_children():
+            self._paint_sort()
+            return
+        self.view = mode
+        self._cols = None
+        self._paint_sort()
+        if self.view != 'big':
+            self.featured_box.pack_forget()
+        elif self._featured:
+            self._show_featured()
+        self._show_cards(self._records, self._gen)
+
+    def _scroll(self, steps):
+        self._scroll_at = time.monotonic()
+        self.canvas.yview_scroll(int(steps), 'units')
+
+    def _on_body_configure(self, event):
+        size = (event.width, event.height)
+        if size == self._body_size:
+            return
+        self._body_size = size
+        if self._region_job:
+            return
+        self._region_job = self.after_idle(self._sync_region)
+
+    def _sync_region(self):
+        self._region_job = None
+        try:
+            box = self.canvas.bbox('all')
+            if box:
+                self.canvas.configure(scrollregion=box)
+        except tk.TclError:
+            pass
+
+    def _on_canvas_configure(self, event):
+        try:
+            self.canvas.itemconfigure(self._window, width=event.width)
+        except tk.TclError:
+            return
+        self._reflow(event.width)
+
+    def _reflow(self, width):
+        kids = [w for w in self.cards.winfo_children() if isinstance(w, theme.RoundCard)]
+        if not kids:
+            return
+        cols = max(1, (max(width, 1) - 12) // (340 if self.view == 'big' else 250))
+        if cols == self._cols:
+            return
+        self._cols = cols
+        for i, w in enumerate(kids):
+            w.grid(row=i // cols, column=i % cols, sticky='nsew', padx=6, pady=6)
+        for c in range(8):
+            self.cards.columnconfigure(c, weight=1 if c < cols else 0, uniform='cards' if c < cols else '')
+
     def _show_cards(self, records, gen):
         self._clear_cards()
         self._stat_labels = {}
+        self._cols = None
         if not records:
             ttk.Label(self.cards, text='No mods on this page.', foreground=theme.MUTED).grid(
                 row=0, column=0, sticky='w', padx=8, pady=12)
             return
         for i, card in enumerate(records):
-            self._add_card(self.cards, card, i // 3, i % 3, gen)
+            if self.view == 'grid':
+                self._add_grid_card(card, gen)
+            else:
+                self._add_card(card, gen)
+        self._reflow(self.canvas.winfo_width() or 900)
 
     def _clear_cards(self):
         for w in self.cards.winfo_children():
             w.destroy()
 
-    def _add_card(self, parent, card, row, col, gen):
-        box = ttk.Frame(parent, style='Card.TFrame', padding=8)
-        box.grid(row=row, column=col, sticky='nsew', padx=6, pady=6)
-        thumb = ttk.Label(box, text='No picture', style='CardMuted.TLabel', anchor='center')
-        thumb.pack(fill='x', ipady=28)
+    def _thumb_slot(self, parent, card, gen, height):
+        slot = tk.Frame(parent, height=height, background=theme.PANEL)
+        slot.pack(fill='x')
+        slot.pack_propagate(False)
+        thumb = ttk.Label(slot, text='No picture', style='CardMuted.TLabel', anchor='center')
+        thumb.pack(expand=True, fill='both')
         if card['thumb']:
             self._want_thumb(card['thumb'], thumb, gen)
-        ttk.Label(box, text=card['name'], style='CardTitle.TLabel', wraplength=220, justify='left').pack(
+        return thumb
+
+    def _add_card(self, card, gen):
+        shell = theme.RoundCard(self.cards, radius=20)
+        box = shell.inner
+        self._thumb_slot(box, card, gen, 150)
+        ttk.Label(box, text=card['name'], style='CardTitle.TLabel', wraplength=280, justify='left').pack(
             anchor='w', pady=(8, 0))
         ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
         if card['version']:
             ttk.Label(box, text=card['version'], style='CardMuted.TLabel').pack(anchor='w')
-        stats = ttk.Label(box, text=stat_line(card), style='CardMuted.TLabel', wraplength=240, justify='left')
+        stats = theme.StatsRow(box)
         stats.pack(anchor='w', pady=(4, 0))
-        stats._card = card
+        stats.show(card)
         self._stat_labels[card['id']] = stats
         if card['rated']:
             ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel').pack(anchor='w', pady=(2, 0))
         rowb = ttk.Frame(box, style='Card.TFrame')
         rowb.pack(fill='x', pady=(8, 0))
-        ttk.Button(rowb, text='View mod', style='Gold.TButton',
-                   command=lambda c=card: self.view_mod(c)).pack(side='left')
-        ttk.Button(rowb, text='Mod page', command=lambda c=card: self.open_url(c['url'])).pack(
-            side='left', padx=(6, 0))
+        theme.PillButton(rowb, text='View mod', primary=True, command=lambda c=card: self.view_mod(c)).pack(
+            side='left', padx=(0, 6))
+        theme.PillButton(rowb, text='Mod page', fill=theme.mix(theme.PANEL, theme.SELECT, 0.4),
+                         command=lambda c=card: self.open_url(c['url'])).pack(side='left')
+
+    def _add_grid_card(self, card, gen):
+        shell = theme.RoundCard(self.cards, radius=22)
+        box = shell.inner
+        self._thumb_slot(box, card, gen, 170)
+        ttk.Label(box, text=card['name'], style='CardTitle.TLabel', wraplength=220, justify='left').pack(
+            anchor='w', pady=(8, 0))
+        ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        stats = theme.StatsRow(box)
+        stats.pack(anchor='w', pady=(4, 0))
+        stats.show(card)
+        self._stat_labels[card['id']] = stats
+        if card['rated']:
+            ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel').pack(anchor='w')
+        theme.PillButton(box, text='Download', primary=True, command=lambda c=card: self.view_mod(c)).pack(
+            anchor='w', pady=(8, 0))
 
     def _show_featured(self):
         for w in self.featured_box.winfo_children():
             w.destroy()
         mods = self._featured
-        if not mods:
+        if not mods or self.view != 'big':
             self.featured_box.pack_forget()
             return
         self.featured_box.pack(fill='x', before=self.cards)
@@ -572,31 +675,28 @@ class Browser(ttk.Frame):
         card = mods[i]
         ttk.Label(self.featured_box, text='Featured', font=(theme.FAMILY, 10, 'bold'),
                   foreground=theme.GOLD).pack(anchor='w', padx=8)
-        row = ttk.Frame(self.featured_box, style='Card.TFrame', padding=8)
-        row.pack(fill='x', padx=6, pady=(4, 8))
-        thumb = ttk.Label(row, text='No picture', style='CardMuted.TLabel', anchor='center', width=28)
-        thumb.pack(side='left', padx=(0, 12))
-        if card['thumb']:
-            self._want_thumb(card['thumb'], thumb, self._gen)
-        text = ttk.Frame(row, style='Card.TFrame')
-        text.pack(side='left', fill='both', expand=True)
-        ttk.Label(text, text=card['name'], style='CardTitle.TLabel').pack(anchor='w')
-        ttk.Label(text, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
-        stats = ttk.Label(text, text=stat_line(card), style='CardMuted.TLabel')
-        stats.pack(anchor='w', pady=(2, 6))
-        stats._card = card
+        shell = theme.RoundCard(self.featured_box, radius=20)
+        shell.pack(fill='x', padx=6, pady=(4, 8))
+        row = shell.inner
+        self._thumb_slot(row, card, self._gen, 140)
+        ttk.Label(row, text=card['name'], style='CardTitle.TLabel').pack(anchor='w', pady=(8, 0))
+        ttk.Label(row, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        stats = theme.StatsRow(row)
+        stats.pack(anchor='w', pady=(4, 6))
+        stats.show(card)
         self._featured_stats = stats
         if card['downloads'] is None:
             self._load_counts([card['id']], self._gen)
-        ttk.Button(text, text='View mod', style='Gold.TButton',
-                   command=lambda c=card: self.view_mod(c)).pack(anchor='w')
+        theme.PillButton(row, text='View mod', primary=True, command=lambda c=card: self.view_mod(c)).pack(
+            anchor='w')
         nav = ttk.Frame(self.featured_box)
         nav.pack(anchor='w', padx=8)
-        ttk.Button(nav, text='Previous', command=lambda: self._move_featured(-1),
-                   state='normal' if i > 0 else 'disabled').pack(side='left')
+        theme.PillButton(nav, text='Previous', command=lambda: self._move_featured(-1),
+                         state='normal' if i > 0 else 'disabled').pack(side='left', padx=(0, 6))
         ttk.Label(nav, text=f'{i + 1} of {len(mods)}', foreground=theme.MUTED).pack(side='left', padx=8)
-        ttk.Button(nav, text='Next', command=lambda: self._move_featured(1),
-                   state='normal' if i < len(mods) - 1 else 'disabled').pack(side='left')
+        theme.PillButton(nav, text='Next', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                         command=lambda: self._move_featured(1),
+                         state='normal' if i < len(mods) - 1 else 'disabled').pack(side='left')
 
     def _move_featured(self, step):
         self._featured_i = min(max(0, self._featured_i + step), max(0, len(self._featured) - 1))
@@ -675,10 +775,36 @@ class Browser(ttk.Frame):
 
     def _paint_sort(self):
         for sort, btn in self.sort_buttons.items():
-            btn.configure(style='Gold.TButton' if sort == self.sort and not self.query else 'TButton')
+            btn.set_selected(sort == self.sort and not self.query)
+        if getattr(self, 'view_big', None):
+            self.view_big.set_selected(self.view == 'big')
+            self.view_cards.set_selected(self.view == 'grid')
 
-    def _wheel(self, event):
-        self.canvas.yview_scroll(-1 if event.delta > 0 else 1, 'units')
+    def _apply_thumb(self, gen, label, png):
+        if not png:
+            return
+        # a fast scroll is already redrawing the list; wait so a new picture is not painted on top of a ghost
+        if time.monotonic() - self._scroll_at < 0.1:
+            try:
+                self.after(110, lambda: self._apply_thumb(gen, label, png))
+            except tk.TclError:
+                pass
+            return
+        try:
+            if not label.winfo_exists():
+                return
+            if getattr(label, '_png', None) == png and getattr(label, '_photo', None) is not None:
+                return
+            img = tk.PhotoImage(master=label, data=png, format='png')
+            base = img
+            if img.width() > 400:
+                img = img.subsample(2, 2)
+        except tk.TclError:
+            return
+        label.configure(image=img, text='')
+        label._photo = img          # (Tk drops a picture nothing holds, including one made with subsample)
+        label._photo_base = base
+        label._png = png
 
     def _want_thumb(self, url, label, gen):
         def job():
@@ -735,15 +861,3 @@ class Browser(ttk.Frame):
             self.after(80, self._poll)
         except tk.TclError:
             pass
-
-    def _apply_thumb(self, gen, label, png):
-        if not png:
-            return
-        try:
-            if not label.winfo_exists():
-                return
-            img = tk.PhotoImage(master=label, data=png, format='png')
-        except tk.TclError:
-            return
-        label.configure(image=img, text='')
-        label._photo = img          # (Tk drops a picture nothing holds)

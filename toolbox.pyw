@@ -127,12 +127,13 @@ class Toolbox:
     def __init__(self, root):
         self.root = root
         root.title(BASE_TITLE)
-        root.geometry('1180x760')
-        root.minsize(920, 540)
+        root.geometry('1280x860')
+        root.minsize(880, 620)
         self.titles = {}
         self.page = 'home'
         self.nav_mark = {}
         self.nav_buttons = {}
+        self._page_job = None
         ttk.Label(root, text=f"{nxsave.APP_NAME}  ·  by {CREDIT}", foreground=theme.FAINT,
                   font=(theme.FAMILY, 8, 'italic')).pack(side='bottom', anchor='e', padx=10, pady=(0, 4))
         body = ttk.Frame(root)
@@ -168,12 +169,11 @@ class Toolbox:
             pass
         self.pages = {'home': self.home, 'mods': self.mods, 'banana': self.banana,
                       'saves': self.saves, 'settings': self.settings}
-        for frame in self.pages.values():
-            frame.grid(row=0, column=0, sticky='nsew')
         self.mods.on_filled = self.refresh_home
         theme.color_nav(self.restyle_shell)
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.refresh_home()
+        self._fit_window()
         self.show('home')
 
     def _build_sidebar(self, body):
@@ -191,9 +191,13 @@ class Toolbox:
         ttk.Label(head, text="Link's Tool Box", style='SidebarTitle.TLabel').pack(anchor='w', pady=(8, 0))
         nav = ttk.Frame(side, style='Sidebar.TFrame', padding=(10, 10, 10, 8))
         nav.pack(fill='both', expand=True)
-        for key, label, _color in NAV:
-            btn = ttk.Button(nav, text=label, command=lambda k=key: self.show(k))
-            btn.pack(fill='x', pady=2)
+        side_bg = theme.sidebar_color()
+        for i, (key, label, _color) in enumerate(NAV):
+            # neighbouring pages get a slightly different resting colour, so the list is easier to scan
+            fill = theme.mix(side_bg, theme.PANEL, 0.15) if i % 2 == 0 else theme.mix(side_bg, theme.HOVER, 0.65)
+            btn = theme.PillButton(nav, text=label, command=lambda k=key: self.show(k), fill=fill,
+                                  canvas_bg=side_bg)
+            btn.pack(fill='x', pady=3)
             self.nav_buttons[key] = btn
         foot = ttk.Frame(side, style='Sidebar.TFrame', padding=(14, 8, 14, 16))
         foot.pack(fill='x', side='bottom')
@@ -247,7 +251,7 @@ class Toolbox:
         self.banner_title.pack(anchor='w')
         self.banner_sub = ttk.Label(text, text='', style='BannerSub.TLabel')
         self.banner_sub.pack(anchor='w', pady=(2, 0))
-        self.home_play = ttk.Button(inner, text='Play', style='Gold.TButton', command=self.home_play_go)
+        self.home_play = theme.PillButton(inner, text='Play', primary=True, command=self.home_play_go)
         self.home_play.pack(side='right', padx=(16, 0))
         self.home_play.bind('<Button-1>', lambda _e: self.home_play_why(), add='+')
         self.home_why = ttk.Label(page, text='', foreground=theme.MUTED, wraplength=720, justify='left')
@@ -284,6 +288,7 @@ class Toolbox:
         self.home_tree.tag_configure('clash', foreground=theme.ERROR)
         self.home_tree.bind('<Button-1>', self.home_click)
         self.home_tree.bind('<space>', lambda _e: self.home_toggle_selected())
+        theme.attach_wheel(self.home_tree, lambda steps: self.home_tree.yview_scroll(steps, 'units'))
         return page
 
     def home_play_go(self):
@@ -344,45 +349,83 @@ class Toolbox:
             why = 'The game is running. Close it before Play, or tick Save while the game runs on My Mods.'
         self.home_why.configure(text=why)
 
+    def _fit_window(self):
+        """Open large enough that each page's buttons fit, and never larger than the screen."""
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        margin_w, margin_h = 48, 80
+        w = h = 0
+        for frame in self.pages.values():
+            frame.grid(row=0, column=0, sticky='nsew')
+            self.root.update_idletasks()
+            w = max(w, frame.winfo_reqwidth() + 240)
+            h = max(h, frame.winfo_reqheight() + 48)
+            frame.grid_remove()
+        w = min(max(w, 1100), max(800, sw - margin_w))
+        h = min(max(h, 760), max(560, sh - margin_h))
+        self.root.geometry(f'{w}x{h}')
+        self.root.minsize(min(860, max(640, sw - margin_w)), min(600, max(480, sh - margin_h)))
+
     def show(self, name):
+        """Show one page. The others are taken off the screen (not merely covered), then the window is painted
+        before any slow work, so the previous page does not stay drawn on top."""
         if name not in getattr(self, 'pages', {}):
             return
+        nxt = self.pages[name]
+        for key, frame in self.pages.items():
+            if key != name and frame.winfo_ismapped():
+                frame.grid_remove()
         self.page = name
-        self.pages[name].tkraise()
-        if name in ('home', 'mods'):
-            self.mods.fill()
-        elif name == 'banana':
-            self.banana.on_show()
+        if not nxt.winfo_ismapped():
+            nxt.grid(row=0, column=0, sticky='nsew')
         self.paint_nav()
         self.apply_window_title()
+        try:
+            self.content.update_idletasks()
+            self.root.update_idletasks()
+        except tk.TclError:
+            pass
+        self._defer_page_work(name)
+
+    def _defer_page_work(self, name):
+        if self._page_job is not None:
+            try:
+                self.root.after_cancel(self._page_job)
+            except tk.TclError:
+                pass
+            self._page_job = None
+
+        def work(n=name):
+            self._page_job = None
+            if self.page != n:
+                return
+            if n in ('home', 'mods'):
+                self.mods.fill()
+            elif n == 'banana':
+                self.banana.on_show()
+        try:
+            self._page_job = self.root.after_idle(work)
+        except tk.TclError:
+            pass
 
     def paint_nav(self):
         if not self.nav_buttons:
             return
-        s = ttk.Style(self.root)
         side = theme.sidebar_color()
         try:
             updates = self.book.tab(self.updates, 'text')
         except (tk.TclError, AttributeError):
             updates = ''
         self.nav_mark['settings'] = 'new' in updates.lower()
-        for key, label, _color in NAV:
-            style = f'Nav_{key}.TButton'
+        for i, (key, label, _color) in enumerate(NAV):
+            btn = self.nav_buttons[key]
             on = self.page == key
-            # one selected look for every page (the accent), not each page's own colour
-            bg = theme.mix(side, theme.GOLD, 0.32) if on else side
-            fg = theme.GOLD if on else theme.SOFT
-            edge = theme.GOLD if on else side
-            s.configure(style, background=bg, foreground=fg, bordercolor=edge,
-                        lightcolor=bg, darkcolor=bg, padding=(12, 8), anchor='w', font=theme.FONT,
-                        focusthickness=0)
-            s.map(style, background=[('pressed', bg), ('active', theme.HOVER)],
-                  foreground=[('disabled', theme.DIM), ('pressed', fg), ('active', theme.TEXT)],
-                  bordercolor=[('active', theme.GOLD), ('focus', theme.GOLD)])
             text = ('* ' if self.nav_mark.get(key) and key != 'settings' else '') + label
             if key == 'settings' and self.nav_mark.get('settings'):
                 text = label + '  ·  new'
-            self.nav_buttons[key].configure(style=style, text=text)
+            btn['text'] = text
+            btn._canvas_bg = side
+            btn._fill = theme.mix(side, theme.PANEL, 0.15) if i % 2 == 0 else theme.mix(side, theme.HOVER, 0.65)
+            btn.set_selected(on)
 
     def restyle_shell(self):
         """New colours (the Look page) on the sidebar, Home and GameBanana."""

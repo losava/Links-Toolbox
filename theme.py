@@ -159,6 +159,14 @@ def refresh(root, settings=None):
             paint()
         except tk.TclError:
             pass
+    for drawn in list(_drawn):
+        try:
+            drawn.redraw()
+        except tk.TclError:
+            try:
+                _drawn.remove(drawn)
+            except ValueError:
+                pass
 
 
 def dark_title_bar(win):
@@ -280,8 +288,8 @@ def apply(root, reload=True):
     s.configure('TLabel', background=BG, foreground=TEXT)
     s.configure('TLabelframe', background=BG, bordercolor=BORDER, relief='solid', borderwidth=1)
     s.configure('TLabelframe.Label', background=BG, foreground=GOLD, font=(FAMILY, 9, 'bold'))
-    s.configure('TButton', background=PANEL, foreground=TEXT, bordercolor=BORDER, padding=(10, 3),
-                lightcolor=PANEL, darkcolor=PANEL, focusthickness=1)
+    s.configure('TButton', background=PANEL, foreground=TEXT, bordercolor=BORDER, padding=(14, 7),
+                lightcolor=PANEL, darkcolor=PANEL, focusthickness=1, font=(FAMILY, 9, 'bold'))
     s.map('TButton', background=[('disabled', BG), ('pressed', SELECT), ('active', HOVER)],
           foreground=[('disabled', DIM)], bordercolor=[('active', GOLD), ('focus', GOLD)])
     s.configure('TCheckbutton', background=BG, foreground=TEXT, indicatorbackground=FIELD,
@@ -334,7 +342,7 @@ def apply(root, reload=True):
     s.configure('Sidebar.TLabel', background=side, foreground=SOFT)
     s.configure('SidebarTitle.TLabel', background=side, foreground=GOLD, font=(FAMILY, 12, 'bold'))
     s.configure('SidebarMuted.TLabel', background=side, foreground=MUTED, font=(FAMILY, 8))
-    s.configure('Gold.TButton', background=GOLD, foreground=ink, bordercolor=GOLD, padding=(12, 5),
+    s.configure('Gold.TButton', background=GOLD, foreground=ink, bordercolor=GOLD, padding=(16, 8),
                 lightcolor=GOLD, darkcolor=GOLD, focusthickness=1, font=(FAMILY, 9, 'bold'))
     s.map('Gold.TButton', background=[('disabled', BG), ('pressed', mix(GOLD, '#000000', 0.18)),
                                      ('active', mix(GOLD, '#ffffff', 0.18))],
@@ -350,6 +358,377 @@ def apply(root, reload=True):
     s.configure('Banner.TFrame', background=PANEL)
     s.configure('BannerTitle.TLabel', background=PANEL, foreground=GOLD, font=(FAMILY, 20, 'bold'))
     s.configure('BannerSub.TLabel', background=PANEL, foreground=SOFT, font=(FAMILY, 11))
+    s.configure('CardTitle.TLabel', font=(FAMILY, 12, 'bold'))
     dark_title_bar(root)
     root.bind_class('Toplevel', '<Map>', _mapped, add='+')
     install_message_boxes()
+
+
+# pills, chips and rounded cards, redrawn when the colours change
+_drawn = []
+
+
+def _track(widget):
+    _drawn.append(widget)
+
+
+def round_rect(canvas, x1, y1, x2, y2, r, **kw):
+    """A pill or a rounded rectangle on a canvas (Tk has no rounded widget)."""
+    r = max(0, min(int(r), int(x2 - x1) // 2, int(y2 - y1) // 2))
+    if r < 2:
+        return canvas.create_rectangle(x1, y1, x2, y2, **kw)
+    points = [
+        x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+        x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+        x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+    ]
+    return canvas.create_polygon(points, smooth=True, splinesteps=24, **kw)
+
+
+def wheel_steps(delta=0, num=None, acc=0):
+    """(steps, acc) for one wheel event. steps is what a list's yview_scroll wants (negative moves up).
+
+    Windows sends delta 120 for one notch and smaller numbers for a trackpad; those add up until they
+    make a notch. Linux sends Button-4 (up) and Button-5 (down) with no delta.
+    """
+    if num == 4:
+        return -1, 0
+    if num == 5:
+        return 1, 0
+    try:
+        delta = int(delta or 0)
+    except (TypeError, ValueError):
+        return 0, acc
+    if delta == 0:
+        return 0, acc
+    acc += delta
+    if abs(acc) < 120:
+        return 0, acc
+    notches = int(acc / 120)          # toward zero, so a negative trackpad delta stays negative
+    return -notches, acc - notches * 120
+
+
+def attach_wheel(widget, scroll, cover_children=False):
+    """The wheel scrolls this list while the pointer is over it.
+
+    scroll(steps) moves the list (negative is up). cover_children: the list is a canvas with cards drawn
+    on it, so the wheel has to work over those too, and only while the pointer is inside (other pages keep
+    theirs). A burst of wheel events becomes one scroll on the next idle, instead of a redraw per notch.
+    """
+    state = {'acc': 0, 'pending': 0, 'job': None, 'on': False}
+
+    def flush():
+        state['job'] = None
+        steps, state['pending'] = state['pending'], 0
+        if steps and (state['on'] or not cover_children):
+            try:
+                scroll(steps)
+            except tk.TclError:
+                pass
+
+    def on_wheel(event):
+        if cover_children and not state['on']:
+            return
+        steps, state['acc'] = wheel_steps(getattr(event, 'delta', 0), getattr(event, 'num', None), state['acc'])
+        if not steps:
+            return 'break'
+        state['pending'] += steps
+        if state['job'] is None:
+            try:
+                state['job'] = widget.after_idle(flush)
+            except tk.TclError:
+                flush()
+        return 'break'
+
+    if not cover_children:
+        # the event hits this widget itself (a list). 'break' keeps its own binding from scrolling a second time
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            widget.bind(seq, on_wheel, add='+')
+        return
+
+    def inside():
+        try:
+            x, y = widget.winfo_pointerxy()
+            w = widget.winfo_containing(x, y)
+        except tk.TclError:
+            return False
+        while w is not None:
+            if w == widget:
+                return True
+            w = getattr(w, 'master', None)
+        return False
+
+    def grab(_e=None):
+        state['on'] = True
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            try:
+                widget.unbind_all(seq)
+            except tk.TclError:
+                pass
+            widget.bind_all(seq, on_wheel)
+
+    def drop():
+        state['on'] = False
+        state['acc'] = 0
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            try:
+                widget.unbind_all(seq)
+            except tk.TclError:
+                pass
+
+    def leave(_e=None):
+        # Leave also fires when the pointer moves onto a card. Check again once that move has landed.
+        try:
+            widget.after_idle(lambda: drop() if not inside() else None)
+        except tk.TclError:
+            drop()
+
+    widget.bind('<Enter>', grab, add='+')
+    widget.bind('<Leave>', leave, add='+')
+    widget.bind('<Map>', lambda _e: grab() if inside() else None, add='+')
+    widget.bind('<Unmap>', lambda _e: drop(), add='+')
+    widget.bind('<Destroy>', lambda _e: drop(), add='+')
+
+
+def clip_canvas(canvas):
+    """Windows does not clip a window drawn inside a canvas, so a fast scroll leaves copies of the pictures.
+    Asking the canvas to clip its children keeps those copies inside the list. Other systems already clip."""
+    if os.name != 'nt':
+        return
+
+    def apply(_e=None):
+        try:
+            hwnd = canvas.winfo_id()
+            user = ctypes.windll.user32
+            style = user.GetWindowLongW(hwnd, -16) | 0x02000000 | 0x04000000   # CLIPCHILDREN, CLIPSIBLINGS
+            user.SetWindowLongW(hwnd, -16, style)
+            user.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)   # NOSIZE | NOMOVE | NOZORDER | FRAMECHANGED
+        except (AttributeError, OSError, tk.TclError):
+            pass
+    canvas.bind('<Map>', apply, add='+')
+    try:
+        if canvas.winfo_ismapped():
+            apply()
+    except tk.TclError:
+        pass
+
+
+class FlowBar(ttk.Frame):
+    """A row of buttons that wraps onto the next line when the window is too narrow to keep them all."""
+
+    def __init__(self, master, **kw):
+        super().__init__(master, **kw)
+        self._width = 0
+        self.bind('<Configure>', self._on_configure)
+
+    def _on_configure(self, event):
+        if event.width < 2 or event.width == self._width:
+            return
+        self._width = event.width
+        self._layout(event.width)
+
+    def _layout(self, width):
+        row = col = x = 0
+        for child in self.winfo_children():
+            child.update_idletasks()
+            w = max(child.winfo_reqwidth(), 1)
+            if col and x + w > width:
+                row += 1
+                col = 0
+                x = 0
+            child.grid(row=row, column=col, sticky='w', padx=(0, 6), pady=2)
+            x += w + 6
+            col += 1
+
+
+class PillButton(tk.Canvas):
+    """A rounded button: bold text, extra padding, a hover colour. primary: the gold one."""
+
+    def __init__(self, master, text, command=None, primary=False, fill=None, canvas_bg=None, state='normal'):
+        self._canvas_bg = canvas_bg or BG
+        super().__init__(master, height=36, highlightthickness=0, background=self._canvas_bg,
+                         borderwidth=0, cursor='hand2')
+        self._text = text
+        self._command = command
+        self._primary = primary
+        self._fill = fill
+        self._disabled = state == 'disabled'
+        self._hover = False
+        self._selected = False
+        _track(self)
+        self.bind('<Enter>', self._enter)
+        self.bind('<Leave>', self._leave)
+        self.bind('<Button-1>', self._press)
+        self.bind('<Configure>', lambda _e: self.redraw())
+        super().configure(width=self._needed())
+        self.redraw()
+
+    def _needed(self):
+        return max(84, 28 + len(self._text) * 8)
+
+    def _enter(self, _e=None):
+        self._hover = True
+        self.redraw()
+
+    def _leave(self, _e=None):
+        self._hover = False
+        self.redraw()
+
+    def _press(self, _e=None):
+        if self._disabled or self._command is None:
+            return
+        self._command()
+
+    def set_state(self, state):
+        self._disabled = state == 'disabled'
+        super().configure(cursor='arrow' if self._disabled else 'hand2')
+        self.redraw()
+
+    def instate(self, states):
+        return self._disabled if 'disabled' in states else not self._disabled
+
+    def __getitem__(self, key):
+        if key == 'state':
+            return 'disabled' if self._disabled else 'normal'
+        if key == 'text':
+            return self._text
+        raise KeyError(key)
+
+    def __setitem__(self, key, value):
+        if key == 'state':
+            self.set_state(value)
+            return
+        if key == 'text':
+            self._text = value
+            super().configure(width=self._needed())
+            self.redraw()
+            return
+        raise KeyError(key)
+
+    def configure(self, cnf=None, **kw):
+        if isinstance(cnf, dict):
+            kw.update(cnf)
+        if 'state' in kw:
+            self.set_state(kw.pop('state'))
+        if 'text' in kw:
+            self._text = kw.pop('text')
+            super().configure(width=self._needed())
+        if 'style' in kw:
+            self._primary = kw.pop('style') == 'Gold.TButton'
+        if 'command' in kw:
+            self._command = kw.pop('command')
+        self.redraw()
+        if kw:
+            return super().configure(**kw)
+
+    config = configure
+
+    def set_selected(self, on):
+        self._selected = bool(on)
+        self.redraw()
+
+    def redraw(self):
+        self.delete('all')
+        w = max(self.winfo_width(), self._needed())
+        h = max(self.winfo_height(), 34)
+        if self._disabled:
+            fill, ink = BG, DIM
+        elif self._selected or self._primary:
+            fill = mix(GOLD, '#ffffff', 0.16) if self._hover else GOLD
+            ink = accent_ink()
+        else:
+            fill = self._fill or PANEL
+            if self._hover:
+                fill = mix(fill, TEXT, 0.14)
+            ink = TEXT
+        try:
+            super().configure(background=self._canvas_bg)
+        except tk.TclError:
+            return
+        round_rect(self, 1, 1, w - 2, h - 2, h // 2, fill=fill, outline=fill)
+        self.create_text(w / 2, h / 2, text=self._text, fill=ink, font=(FAMILY, 9, 'bold'))
+
+
+class Chip(tk.Canvas):
+    """A small rounded count, not a button (Likes 12)."""
+
+    def __init__(self, master, text, fill=None):
+        self._fill = fill or mix(PANEL, GOLD, 0.28)
+        super().__init__(master, height=24, highlightthickness=0, background=PANEL, borderwidth=0)
+        self._text = text
+        _track(self)
+        super().configure(width=max(72, 20 + len(text) * 7))
+        self.bind('<Configure>', lambda _e: self.redraw())
+        self.redraw()
+
+    def set_text(self, text):
+        self._text = text
+        super().configure(width=max(72, 20 + len(text) * 7))
+        self.redraw()
+
+    def redraw(self):
+        self.delete('all')
+        w = max(self.winfo_width(), 64)
+        h = max(self.winfo_height(), 22)
+        try:
+            super().configure(background=PANEL)
+        except tk.TclError:
+            return
+        round_rect(self, 1, 1, w - 2, h - 2, h // 2, fill=self._fill, outline=self._fill)
+        self.create_text(w / 2, h / 2, text=self._text, fill=TEXT, font=(FAMILY, 8, 'bold'))
+
+
+class RoundCard(tk.Frame):
+    """A rounded card. Put the contents in .inner. The card grows to fit them."""
+
+    def __init__(self, master, radius=18):
+        super().__init__(master, background=BG)
+        self.radius = radius
+        self.canvas = tk.Canvas(self, highlightthickness=0, background=BG, height=48, borderwidth=0)
+        self.canvas.pack(fill='both', expand=True)
+        self.inner = ttk.Frame(self.canvas, style='Card.TFrame', padding=10)
+        self._win = self.canvas.create_window(12, 12, window=self.inner, anchor='nw')
+        _track(self)
+        self.inner.bind('<Configure>', self._fit)
+        self.canvas.bind('<Configure>', lambda _e: self.redraw())
+
+    def _fit(self, _e=None):
+        try:
+            h = self.inner.winfo_reqheight() + 24
+            self.canvas.configure(height=max(48, h))
+        except tk.TclError:
+            return
+        self.redraw()
+
+    def redraw(self):
+        try:
+            w = max(self.canvas.winfo_width(), 20)
+            h = max(self.canvas.winfo_height(), 20)
+        except tk.TclError:
+            return
+        self.canvas.delete('card')
+        self.canvas.configure(background=BG)
+        round_rect(self.canvas, 2, 2, w - 2, h - 2, self.radius, fill=PANEL, outline=mix(BORDER, GOLD, 0.4),
+                   width=1, tags='card')
+        self.canvas.coords(self._win, 12, 12)
+        self.canvas.itemconfigure(self._win, width=max(10, w - 24))
+        self.canvas.tag_lower('card')
+
+
+class StatsRow(FlowBar):
+    """Likes, downloads and views as separate rounded chips. show(card) fills them again. They wrap if the card is narrow."""
+
+    def __init__(self, master):
+        super().__init__(master, style='Card.TFrame')
+
+    def show(self, card):
+        self._card = card
+        for w in self.winfo_children():
+            w.destroy()
+        fills = (mix(PANEL, GOLD, 0.4), mix(PANEL, SELECT, 0.55), mix(PANEL, HOVER, 0.9))
+        bits = (('Likes', card.get('likes')), ('Downloads', card.get('downloads')), ('Views', card.get('views')))
+        for (label, n), fill in zip(bits, fills):
+            text = f'{label} {n:,}' if isinstance(n, int) else f'{label} -'
+            Chip(self, text, fill=fill)
+        self._width = 0
+        self._layout(max(self.winfo_width(), 220))

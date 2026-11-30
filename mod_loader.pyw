@@ -753,20 +753,28 @@ class App(ttk.Frame):
         top = ttk.Frame(self, padding=(10, 10, 10, 4))
         top.pack(fill='x')
         # whose mods these are: each game's mods folder (Triforce and NX2navi share one), or one kept in Folders
-        ttk.Label(top, text='Game').pack(side='left')
+        game_row = ttk.Frame(top)
+        game_row.pack(fill='x')
+        ttk.Label(game_row, text='Game').pack(side='left')
         self.game_var = tk.StringVar()
-        self.game_box = ttk.Combobox(top, textvariable=self.game_var, state='readonly', width=20)
+        self.game_box = ttk.Combobox(game_row, textvariable=self.game_var, state='readonly', width=20)
         self.game_box.pack(side='left', padx=(6, 12))
         self.game_box.bind('<<ComboboxSelected>>', lambda _e: self.pick_game())
         self.game_rows = []
-        self.where = ttk.Label(top, text=f'Mods in {MODS}', foreground=theme.SOFT)
-        self.where.pack(side='left')
-        ttk.Button(top, text='Open folder', command=lambda: nxsave.open_folder(MODS)).pack(side='right')
-        ttk.Button(top, text='Refresh', command=self.reload).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='From a link...', command=self.from_link).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='Import folder...', command=self.import_folder).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='Add mods...', command=self.add_mods).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='Code mods...', command=self.code_mods).pack(side='right', padx=(0, 6))
+        self.where = ttk.Label(top, text=f'Mods in {MODS}', foreground=theme.SOFT, justify='left')
+        self.where.pack(fill='x', pady=(4, 0))
+        top.bind('<Configure>', lambda e: self.where.configure(wraplength=max(160, e.width - 16)))
+        actions = theme.FlowBar(self, padding=(10, 2, 10, 4))
+        actions.pack(fill='x')
+        theme.PillButton(actions, text='Add mods...', primary=True, command=self.add_mods)
+        theme.PillButton(actions, text='Import folder...', fill=theme.mix(theme.PANEL, theme.GOLD, 0.2),
+                         command=self.import_folder)
+        theme.PillButton(actions, text='From a link...', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                         command=self.from_link)
+        theme.PillButton(actions, text='Code mods...', fill=theme.mix(theme.PANEL, theme.HOVER, 0.85),
+                         command=self.code_mods)
+        theme.PillButton(actions, text='Refresh', command=self.reload)
+        theme.PillButton(actions, text='Open folder', command=lambda: nxsave.open_folder(MODS))
         # (code mods changed since the last Build: a line saying so)
         self.code_line = ttk.Label(self, text='', foreground=theme.ERROR, padding=(10, 0, 10, 4), cursor='hand2')
         self.code_line.bind('<Button-1>', lambda _e: self.code_mods())
@@ -776,13 +784,14 @@ class App(ttk.Frame):
         ttk.Label(find, text='Find').pack(side='left')
         find_entry = ttk.Entry(find, textvariable=self.find_var)
         find_entry.pack(side='left', fill='x', expand=True, padx=(6, 8))
-        ttk.Button(find, text='All on', command=lambda: self.set_all(True)).pack(side='left')
-        ttk.Button(find, text='All off', command=lambda: self.set_all(False)).pack(side='left', padx=(6, 0))
+        theme.PillButton(find, text='All on', command=lambda: self.set_all(True)).pack(side='left')
+        theme.PillButton(find, text='All off', fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
+                         command=lambda: self.set_all(False)).pack(side='left', padx=(6, 0))
 
         mid = ttk.Frame(self, padding=(10, 0))
         mid.pack(fill='both', expand=True)
         mid.columnconfigure(0, weight=1)
-        mid.columnconfigure(1, minsize=280)
+        mid.columnconfigure(1, minsize=220, weight=0)
         mid.rowconfigure(0, weight=1)
         left = ttk.Frame(mid)
         left.grid(row=0, column=0, sticky='nsew')
@@ -800,6 +809,7 @@ class App(ttk.Frame):
         self.tree.bind('<Button-1>', self.click)
         self.tree.bind('<space>', lambda _e: self.toggle())
         self.tree.bind('<<TreeviewSelect>>', lambda _e: self.show_note())
+        theme.attach_wheel(self.tree, lambda steps: self.tree.yview_scroll(steps, 'units'))
 
         detail = ttk.Frame(mid, padding=(12, 0, 0, 0))
         detail.grid(row=0, column=1, sticky='nsew')
@@ -814,12 +824,14 @@ class App(ttk.Frame):
         self.detail_files.pack(anchor='w', pady=(4, 0))
         self.note = ttk.Label(detail, text='', foreground=theme.SOFT, wraplength=260, justify='left')
         self.note.pack(anchor='w', pady=(6, 0))
-        ttk.Button(detail, text='On / off', command=self.toggle).pack(fill='x', pady=(12, 0))
+        theme.PillButton(detail, text='On / off', command=self.toggle).pack(fill='x', pady=(12, 0))
         move = ttk.Frame(detail)
         move.pack(fill='x', pady=(4, 0))
-        ttk.Button(move, text='Up', command=lambda: self.move(-1)).pack(side='left', fill='x', expand=True)
-        ttk.Button(move, text='Down', command=lambda: self.move(1)).pack(side='left', fill='x', expand=True, padx=(6, 0))
-        ttk.Button(detail, text='Open this mod', command=self.open_selected).pack(fill='x', pady=(4, 0))
+        theme.PillButton(move, text='Up', command=lambda: self.move(-1)).pack(side='left', padx=(0, 4))
+        theme.PillButton(move, text='Down', fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
+                         command=lambda: self.move(1)).pack(side='left')
+        theme.PillButton(detail, text='Open this mod', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                         command=self.open_selected).pack(fill='x', pady=(4, 0))
         ttk.Label(detail, text='The lower mod wins when two mods replace the same file. Press Save to keep this.',
                   foreground=theme.MUTED, wraplength=260, justify='left').pack(anchor='w', pady=(10, 0))
         if os.name == 'nt':
@@ -827,23 +839,23 @@ class App(ttk.Frame):
                       wraplength=260, justify='left').pack(anchor='w', pady=(8, 0))
         bottom = ttk.Frame(self, padding=10)
         bottom.pack(fill='x')
-        # (the buttons first: a long status line wraps in the room left, never pushing them off the window)
-        self.play_btn = ttk.Button(bottom, text='Save and play', command=self.play)
-        self.play_btn.pack(side='right')
-        self.save_btn = ttk.Button(bottom, text='Save', command=self.save)
-        self.save_btn.pack(side='right', padx=(0, 6))
-        ttk.Checkbutton(bottom, text='Save while the game runs', variable=nxsave.ignore_running_var(self),
-                        command=self.toggle_ignore_running).pack(side='right', padx=(0, 12))
+        # buttons on their own wrapping row, so a narrow window cannot cut Save and play off
+        bar = theme.FlowBar(bottom)
+        bar.pack(fill='x')
+        self.play_btn = theme.PillButton(bar, text='Save and play', primary=True, command=self.play)
+        self.save_btn = theme.PillButton(bar, text='Save', command=self.save)
         self.build_btn = None
         if nxsave.is_longshot(GAME):      # (code patches and code mods go in when Longshot builds the game)
-            self.build_btn = ttk.Button(bottom, text='Build game', command=self.build_game)
-            self.build_btn.pack(side='right', padx=(0, 12))
-        # (only one of Build game / Save and play is the right next step; the other is greyed out and says why)
+            self.build_btn = theme.PillButton(bar, text='Build game',
+                                              fill=theme.mix(theme.PANEL, theme.SELECT, 0.45),
+                                              command=self.build_game)
+        ttk.Checkbutton(bar, text='Save while the game runs', variable=nxsave.ignore_running_var(self),
+                        command=self.toggle_ignore_running)
         for b in filter(None, (self.play_btn, self.build_btn)):
             b.bind('<Double-1>', lambda _e, b=b: self.why_greyed(b))
             b.bind('<Button-1>', lambda _e, b=b: self.why_greyed(b) if b.instate(['disabled']) else None, add='+')
         self.status = theme.wrapping_label(bottom)
-        self.status.pack(side='left', fill='x', expand=True)
+        self.status.pack(fill='x', pady=(6, 0))
         self.reload()
         self.find_var.trace_add('write', lambda *_: self.fill(self.selected()))
 

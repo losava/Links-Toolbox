@@ -138,6 +138,7 @@ def make_tree(parent, columns, select='browse'):
     sb.pack(side='right', fill='y')
     tree.pack(side='left', fill='both', expand=True)
     tag_tree(tree)
+    theme.attach_wheel(tree, lambda steps: tree.yview_scroll(steps, 'units'))
     return frm, tree
 
 
@@ -362,8 +363,10 @@ class App(ttk.Frame):
         win = canvas.create_window(0, 0, window=tab, anchor='nw')
         tab.bind('<Configure>', lambda _e: canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>', lambda e: canvas.itemconfigure(win, width=e.width))
-        canvas.bind_all('<MouseWheel>', lambda e: canvas.yview_scroll(-e.delta // 120, 'units')
-                        if self.book.select() == str(outer) and self.winfo_ismapped() else None, add='+')
+        theme.clip_canvas(canvas)
+        theme.attach_wheel(outer, lambda steps: canvas.yview_scroll(steps, 'units')
+                           if self.book.select() == str(outer) and self.winfo_ismapped() else None,
+                           cover_children=True)
         canvas.configure(background=theme.BG)
         self.stats_canvas = canvas
         for c in range(3):

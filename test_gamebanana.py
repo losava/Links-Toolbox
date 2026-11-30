@@ -12,6 +12,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+# The embedded Python does not put the script's folder on sys.path (the one next to python.exe is used).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import gamebanana_ui as gb
 
 

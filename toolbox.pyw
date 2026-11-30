@@ -366,18 +366,19 @@ class Toolbox:
         except (tk.TclError, AttributeError):
             updates = ''
         self.nav_mark['settings'] = 'new' in updates.lower()
-        for key, label, color_name in NAV:
+        for key, label, _color in NAV:
             style = f'Nav_{key}.TButton'
-            color = theme.TAB_COLORS.get(color_name, theme.GOLD)
             on = self.page == key
-            bg = theme.mix(side, color, 0.32) if on else side
-            fg = color if on else theme.SOFT
-            s.configure(style, background=bg, foreground=fg, bordercolor=color if on else side,
+            # one selected look for every page (the accent), not each page's own colour
+            bg = theme.mix(side, theme.GOLD, 0.32) if on else side
+            fg = theme.GOLD if on else theme.SOFT
+            edge = theme.GOLD if on else side
+            s.configure(style, background=bg, foreground=fg, bordercolor=edge,
                         lightcolor=bg, darkcolor=bg, padding=(12, 8), anchor='w', font=theme.FONT,
                         focusthickness=0)
             s.map(style, background=[('pressed', bg), ('active', theme.HOVER)],
                   foreground=[('disabled', theme.DIM), ('pressed', fg), ('active', theme.TEXT)],
-                  bordercolor=[('active', color), ('focus', color)])
+                  bordercolor=[('active', theme.GOLD), ('focus', theme.GOLD)])
             text = ('* ' if self.nav_mark.get(key) and key != 'settings' else '') + label
             if key == 'settings' and self.nav_mark.get('settings'):
                 text = label + '  ·  new'

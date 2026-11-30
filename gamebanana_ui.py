@@ -361,6 +361,16 @@ class Browser(ttk.Frame):
         self.status = ttk.Label(self, text='Open this page to load mods.', foreground=theme.MUTED, padding=(16, 8))
         self.status.pack(anchor='w')
 
+        # footer first, so it stays under the whole list (packing it after the list put it on the first card)
+        pager = ttk.Frame(self, padding=(16, 10))
+        pager.pack(side='bottom', fill='x')
+        self.prev_btn = ttk.Button(pager, text='Previous', command=lambda: self.turn(-1))
+        self.prev_btn.pack(side='left')
+        self.page_label = ttk.Label(pager, text='Page 1', foreground=theme.SOFT)
+        self.page_label.pack(side='left', padx=12)
+        self.next_btn = ttk.Button(pager, text='Next', command=lambda: self.turn(1))
+        self.next_btn.pack(side='left')
+
         wrap = ttk.Frame(self, padding=(10, 0, 10, 0))
         wrap.pack(fill='both', expand=True)
         self.canvas = tk.Canvas(wrap, highlightthickness=0, background=theme.BG, borderwidth=0)
@@ -378,18 +388,9 @@ class Browser(ttk.Frame):
 
         self.featured_box = ttk.Frame(self.body, padding=(6, 4, 6, 0))
         self.cards = ttk.Frame(self.body, padding=(6, 4))
-        self.cards.pack(fill='both', expand=True)
+        self.cards.pack(fill='x')
         for col in range(3):
-            self.cards.columnconfigure(col, weight=1)
-
-        pager = ttk.Frame(self, padding=(16, 8))
-        pager.pack(fill='x')
-        self.prev_btn = ttk.Button(pager, text='Previous', command=lambda: self.turn(-1))
-        self.prev_btn.pack(side='left')
-        self.page_label = ttk.Label(pager, text='Page 1', foreground=theme.SOFT)
-        self.page_label.pack(side='left', padx=12)
-        self.next_btn = ttk.Button(pager, text='Next', command=lambda: self.turn(1))
-        self.next_btn.pack(side='left')
+            self.cards.columnconfigure(col, weight=1, uniform='cards')
         self._set_pager()
         self.after(80, self._poll)
 
@@ -545,8 +546,8 @@ class Browser(ttk.Frame):
         ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
         if card['version']:
             ttk.Label(box, text=card['version'], style='CardMuted.TLabel').pack(anchor='w')
-        stats = ttk.Label(box, text=stat_line(card), style='CardMuted.TLabel', wraplength=220, justify='left')
-        stats.pack(anchor='w', pady=(2, 0))
+        stats = ttk.Label(box, text=stat_line(card), style='CardMuted.TLabel', wraplength=240, justify='left')
+        stats.pack(anchor='w', pady=(4, 0))
         stats._card = card
         self._stat_labels[card['id']] = stats
         if card['rated']:

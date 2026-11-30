@@ -1112,6 +1112,11 @@ def play_only():
             messagebox.showerror(BASE_TITLE, 'No game was found. Open Link\'s Tool Box and pick it in the Folders tab.',
                                  parent=root)
             return
+        try:            # (a new build made since the toolbox last opened: linked to the shared mods and saves first)
+            import builds
+            builds.check(None, offer=False)
+        except Exception:
+            pass
         loader = load('mod_loader')
         exe = loader.GAME_EXE
         if not exe.is_file():

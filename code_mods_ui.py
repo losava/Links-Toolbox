@@ -106,8 +106,10 @@ class CodeMods(tk.Toplevel):
             self.note['text'] = '' if self.packages else 'No code mods yet: Add code mod... takes the mod\'s .zip.'
             return
         opts = cm.options(m)
-        self.note['text'] = (('Options (no Build needed: put the line in a text file named longshot_env.txt beside '
-                              'longshot.exe, then restart the game):\n' +
+        import nxsave
+        where = 'in the game folder\'s config folder' if nxsave.organized(nxsave.game_dir()) else 'beside longshot.exe'
+        self.note['text'] = ((f'Options (no Build needed: put the line in a text file named longshot_env.txt {where}, '
+                              'then restart the game):\n' +
                               '\n'.join(f'  {o}   {about}' for o, about in opts)) if opts else '')
 
     # -- doing
@@ -226,7 +228,7 @@ def build_game(parent, game=None, on_done=lambda ok: None, play=None, missing=No
     play_btn = ttk.Button(row, text='Play', command=play_now) if play else None
     win.protocol('WM_DELETE_WINDOW', lambda: None if str(close['state']) == 'disabled' else win.destroy())
     theme.center(win, parent)
-    log_path = game / 'logs' / 'link-toolbox-build.log'
+    log_path = game / ('diagnostics' if nxsave.organized(game) else '') / 'logs' / 'link-toolbox-build.log'
     lines, state = [], {}
 
     def job():

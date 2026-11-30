@@ -352,7 +352,9 @@ def write_mods_list(on_folders, game=None):
         except (OSError, ValueError):
             continue
         path.parent.mkdir(parents=True, exist_ok=True)    # (a profile's list is made when it has none)
-        doc['mods'] = [{'id': f'local/{n}', 'enabled': True} for n in names]
+        # (an entry's other keys kept, such as the launcher's launcherPatchHash for a code patch it accepted)
+        old = {e.get('id'): e for e in doc.get('mods') or [] if isinstance(e, dict)}
+        doc['mods'] = [{**old.get(f'local/{n}', {}), 'id': f'local/{n}', 'enabled': True} for n in names]
         lines = ['{', '  "mods": [']
         lines += [f'    {json.dumps(e)}' + (',' if i < len(names) - 1 else '') for i, e in enumerate(doc['mods'])]
         rest = {k: v for k, v in doc.items() if k != 'mods'}

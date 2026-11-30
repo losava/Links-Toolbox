@@ -1026,6 +1026,20 @@ def read_nup_index(index_file):
     return files, nup, 'nup:' + digest.hex()
 
 
+def organized(game):
+    """A Longshot build in the organized layout (nightly-9xx and later): its game files in data/, logs in diagnostics/,
+    longshot_env.txt and per-build settings in config/ (longshot.exe and the mods folder stay at the top)."""
+    return (Path(game) / 'data' / 'image.bin').is_file()
+
+
+def romfs_index(game):
+    """The new Longshot builder's longshot_romfs.idx (in data/ for an organized build), None when there is none."""
+    for p in (Path(game) / 'data' / 'longshot_romfs.idx', Path(game) / 'longshot_romfs.idx'):
+        if p.is_file():
+            return p
+    return None
+
+
 class Romfs:
     """The game's files: either one packed file (romfs/romfs.bin with romfs/index.json, NX2navi before 0.12), the
     files themselves under romfs/ (NX2navi 0.12, Triforce, Longshot's builds before the new launcher), or read in place
@@ -1034,8 +1048,8 @@ class Romfs:
     def __init__(self, game):
         self.folder = folder = Path(game) / 'romfs'
         self.bin = None
-        index_file = Path(game) / 'longshot_romfs.idx'
-        if not (folder / 'index.json').is_file() and not folder.is_dir() and index_file.is_file():
+        index_file = romfs_index(game)
+        if not (folder / 'index.json').is_file() and not folder.is_dir() and index_file is not None:
             self.files, nup, self.sha = read_nup_index(index_file)
             self.bin = open(nup, 'rb')
         elif (folder / 'index.json').is_file():
@@ -1378,6 +1392,8 @@ def load_names(game=None, progress=lambda text: None, rebuild=False):
     try:
         if (game / 'romfs' / 'index.json').is_file():
             sha = json.loads((game / 'romfs' / 'index.json').read_text(encoding='utf-8')).get('romfs_sha256', '')
+        elif not (game / 'romfs').is_dir() and romfs_index(game) is not None:
+            sha = read_nup_index(romfs_index(game))[2]       # (the new builder: the files read from the .nup)
         else:
             if not (game / 'romfs').is_dir():
                 return Names()

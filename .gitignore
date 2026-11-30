@@ -32,7 +32,9 @@
 !code_mods_ui.py
 !dragdrop.py
 !gamebanana_ui.py
+!longshot_launch.py
 !test_gamebanana.py
+!test_longshot_launch.py
 !make_share_zip.py
 !Link Toolbox.bat
 !Mod Loader.bat

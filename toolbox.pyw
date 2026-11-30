@@ -175,6 +175,12 @@ class Toolbox:
         self.refresh_home()
         self._fit_window()
         self.show('home')
+        self._launch_stamp = None
+        self._launch_id = ''
+        self._asked_launch = ''
+        if '--selftest' not in sys.argv:
+            self.root.after(2000, self._watch_launcher)
+            self.root.after(2500, self._check_longshot_update)
 
     def _build_sidebar(self, body):
         side = ttk.Frame(body, style='Sidebar.TFrame', width=208)
@@ -251,11 +257,33 @@ class Toolbox:
         self.banner_title.pack(anchor='w')
         self.banner_sub = ttk.Label(text, text='', style='BannerSub.TLabel')
         self.banner_sub.pack(anchor='w', pady=(2, 0))
-        self.home_play = theme.PillButton(inner, text='Play', primary=True, command=self.home_play_go)
-        self.home_play.pack(side='right', padx=(16, 0))
+        actions = ttk.Frame(inner, style='Banner.TFrame')
+        actions.pack(side='right')
+        self.switch_btn = theme.PillButton(actions, text='Switch game version',
+                                           fill=theme.mix(theme.PANEL, theme.SELECT, 0.4),
+                                           canvas_bg=theme.PANEL, command=self.pick_game_version)
+        self.switch_btn.pack(side='right', padx=(8, 0))
+        self.launch_btn = theme.PillButton(actions, text='Open Longshot Launcher',
+                                           fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
+                                           canvas_bg=theme.PANEL, command=self.open_longshot_launcher)
+        self.launch_btn.pack(side='right', padx=(8, 0))
+        self.home_play = theme.PillButton(actions, text='Play', primary=True, canvas_bg=theme.PANEL,
+                                          command=self.home_play_go)
+        self.home_play.pack(side='right', padx=(8, 0))
         self.home_play.bind('<Button-1>', lambda _e: self.home_play_why(), add='+')
+        self.launch_hint = ttk.Label(page, text='', foreground=theme.MUTED)
+        self.launch_hint.pack(anchor='w', padx=18, pady=(4, 0))
+        self.follow_launcher = tk.BooleanVar(value=nxsave.load_settings().get('follow_launcher', True) != 'off')
+        ttk.Checkbutton(page, text='Switch to the build picked in the Longshot Launcher',
+                        variable=self.follow_launcher, command=self._save_follow_launcher).pack(
+            anchor='w', padx=18)
+        self.update_row = ttk.Frame(page)
+        self.update_note = ttk.Label(self.update_row, text='', foreground=theme.GOLD)
+        self.update_note.pack(side='left')
+        theme.PillButton(self.update_row, text='Open Longshot Launcher', primary=True,
+                         command=self.open_longshot_launcher).pack(side='left', padx=(8, 0))
         self.home_why = ttk.Label(page, text='', foreground=theme.MUTED, wraplength=720, justify='left')
-        self.home_why.pack(anchor='w', padx=18, pady=(6, 0))
+        self.home_why.pack(anchor='w', padx=18, pady=(4, 0))
 
         cards = ttk.Frame(page)
         cards.pack(fill='x', padx=16, pady=(14, 0))
@@ -300,6 +328,198 @@ class Toolbox:
     def home_play_why(self):
         if self.home_play.instate(['disabled']):
             self.mods.why_greyed(self.mods.play_btn)
+
+    def _save_follow_launcher(self):
+        nxsave.save_settings({**nxsave.load_settings(),
+                              'follow_launcher': True if self.follow_launcher.get() else 'off'})
+
+    def _launch_state(self):
+        """(enabled, reason) for the build the toolbox is using now."""
+        import longshot_launch
+        import code_mods
+        game = nxsave.game_dir()
+        return longshot_launch.launcher_choice(game, code_mods.launcher_exe() is not None,
+                                               nxsave.launcher_version_of(game) is not None)
+
+    def _refresh_launch(self):
+        if not getattr(self, 'launch_btn', None):
+            return
+        enabled, why = self._launch_state()
+        self.launch_btn.set_state('normal' if enabled else 'disabled')
+        self.launch_hint.configure(text='' if enabled else why)
+
+    def open_longshot_launcher(self):
+        """Opens the Longshot Launcher. It does not start the game."""
+        enabled, why = self._launch_state()
+        if not enabled:
+            self.launch_hint.configure(text=why)
+            return
+        import code_mods
+        import subprocess
+        exe = code_mods.launcher_exe()
+        if not exe:
+            return
+        subprocess.Popen([str(exe)], cwd=str(exe.parent))
+
+    def toast(self, text):
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.configure(background=theme.GOLD)
+        frm = ttk.Frame(win, padding=(14, 10))
+        frm.pack(padx=1, pady=1)
+        ttk.Label(frm, text=text, font=(theme.FAMILY, 10, 'bold')).pack()
+        theme.center(win, self.root)
+        win.after(2200, win.destroy)
+
+    def _unsaved(self):
+        slot = getattr(self.saves, 'slot', None)
+        return bool(self.mods.dirty or (slot and slot.dirty))
+
+    def switch_game(self, path, app, note):
+        """The same switch as Settings, Folders, Apply: remember the game and open the toolbox again."""
+        import busy
+        path = os.path.normpath(str(path))
+        if os.path.normcase(path) == os.path.normcase(str(nxsave.game_dir())) and app == nxsave.app_of():
+            return False
+        if busy.jobs:
+            return False
+        if self._unsaved() and not (self.mods.may_close() and self.saves.may_close()):
+            return False
+        nxsave.save_settings({**nxsave.load_settings(), 'game_dir': path,
+                              'game_app': '' if app in ('', 'Game files') else app,
+                              'mods_dir': '', 'save_dir': ''})
+        self.toast(note)
+        self.root.after(1400, self.reopen)
+        return True
+
+    def pick_game_version(self):
+        """A short list of Games found. Apply uses the same switch as the Folders tab."""
+        found = nxsave.all_game_dirs()
+        if not found:
+            messagebox.showinfo(BASE_TITLE, 'No game was found.', parent=self.root)
+            return
+        win = tk.Toplevel(self.root)
+        win.title('Switch game version')
+        win.transient(self.root)
+        frm = ttk.Frame(win, padding=16)
+        frm.pack(fill='both', expand=True)
+        ttk.Label(frm, text='Which game should the toolbox use?', font=(theme.FAMILY, 11, 'bold')).pack(anchor='w')
+        pick = tk.IntVar(value=0)
+        here = os.path.normcase(str(nxsave.game_dir()))
+        for i, (app, path) in enumerate(found):
+            if os.path.normcase(str(path)) == here:
+                pick.set(i)
+            ttk.Radiobutton(frm, text=f'{app}  —  {path}', value=i, variable=pick).pack(anchor='w', pady=2)
+        bar = ttk.Frame(frm)
+        bar.pack(fill='x', pady=(12, 0))
+
+        def ok():
+            app, path = found[pick.get()]
+            win.destroy()
+            name = nxsave.build_version(path) or app
+            self.switch_game(path, app, f'Switched to {name}')
+        theme.PillButton(bar, text='Cancel', command=win.destroy).pack(side='right')
+        theme.PillButton(bar, text='Use this game', primary=True, command=ok).pack(side='right', padx=(0, 8))
+        theme.center(win, self.root)
+        win.grab_set()
+
+    def _watch_launcher(self):
+        import queue
+        import threading
+        import longshot_launch
+        box = queue.Queue()
+
+        def work():
+            try:
+                box.put(longshot_launch.snapshot(nxsave.launcher_home()))
+            except Exception as err:
+                box.put({'error': str(err)})
+        threading.Thread(target=work, daemon=True).start()
+
+        def ready():
+            try:
+                snap = box.get_nowait()
+            except queue.Empty:
+                self.root.after(300, ready)
+                return
+            if 'error' not in snap:
+                self._apply_launcher_snapshot(snap)
+            self.root.after(4000, self._watch_launcher)
+        self.root.after(300, ready)
+
+    def _apply_launcher_snapshot(self, snap):
+        import busy
+        import longshot_launch
+        self.fill_found()
+        try:
+            self.mods.fill_games()
+        except Exception:
+            pass
+        selected = snap.get('selected')
+        stamp = snap.get('stamp')
+        new_id = (selected or {}).get('id') or ''
+        changed = longshot_launch.selection_changed(self._launch_id, new_id, self._launch_stamp, stamp)
+        self._launch_stamp = stamp
+        if not changed:
+            if new_id:
+                self._launch_id = new_id
+            return
+        folder = selected.get('folder')
+        name = selected.get('name') or selected.get('version') or 'that build'
+        action, _why = longshot_launch.should_switch(
+            nxsave.game_dir(), folder, busy.jobs, self._unsaved(), self._asked_launch, new_id,
+            follow=self.follow_launcher.get())
+        self._launch_id = new_id
+        if action == 'ask':
+            self._asked_launch = new_id
+            if not messagebox.askyesno('Longshot Launcher', f'The Longshot Launcher is now on {name}.\n\n'
+                                       'Switch the toolbox to it? Changes you have not saved will be asked about.',
+                                       parent=self.root):
+                return
+            action = 'switch'
+        if action == 'switch':
+            self._asked_launch = ''
+            self.switch_game(folder, 'Longshot', f'Switched to {name} (picked in Longshot Launcher)')
+
+    def _check_longshot_update(self):
+        import threading
+        import longshot_launch
+        day = __import__('time').strftime('%Y-%m-%d')
+        if nxsave.load_settings().get('longshot_update_day') == day:
+            return
+        nxsave.save_settings({**nxsave.load_settings(), 'longshot_update_day': day})
+        home = nxsave.launcher_home()
+
+        def work():
+            version, channel = '', 'stable'
+            for path in longshot_launch.version_release_files(home):
+                version, channel = longshot_launch.installed_release(longshot_launch.read_json(path))
+                if version:
+                    break
+            if not version:
+                return None
+            import json
+            import urllib.request
+            try:
+                req = urllib.request.Request(longshot_launch.RELEASES_URL, headers={'User-Agent': "Link's Tool Box"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    raw = json.loads(r.read().decode('utf-8-sig'))
+            except Exception:
+                return None
+            return longshot_launch.newer_release(version, channel, longshot_launch.parse_remote_releases(raw))
+
+        def done():
+            try:
+                rel = box.get_nowait()
+            except __import__('queue').Empty:
+                self.root.after(400, done)
+                return
+            if rel:
+                self.update_note.configure(text=f"A newer Longshot is out ({rel['tag']}). The launcher can update it.")
+                self.update_row.pack(anchor='w', padx=18, pady=(4, 0), before=self.home_why)
+        box = __import__('queue').Queue()
+        threading.Thread(target=lambda: box.put(work()), daemon=True).start()
+        self.root.after(400, done)
 
     def home_click(self, event):
         if self.home_tree.identify_region(event.x, event.y) != 'cell':
@@ -348,6 +568,7 @@ class Toolbox:
         elif disabled and nxsave.blocking_game():
             why = 'The game is running. Close it before Play, or tick Save while the game runs on My Mods.'
         self.home_why.configure(text=why)
+        self._refresh_launch()
 
     def _fit_window(self):
         """Open large enough that each page's buttons fit, and never larger than the screen."""

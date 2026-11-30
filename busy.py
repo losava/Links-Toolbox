@@ -13,6 +13,9 @@ from tkinter import ttk
 import theme
 
 
+jobs = 0          # Save, Build and the other long jobs (the launcher watch waits until this is 0)
+
+
 def run(parent, text, work, title="Link's Tool Box", delay_ms=250):
     """Runs work() on another thread and waits for it while the window keeps redrawing; a small Working... window shows
     once it takes longer than delay_ms (quick jobs just finish). Returns work()'s result, or raises its error."""
@@ -69,9 +72,12 @@ def run(parent, text, work, title="Link's Tool Box", delay_ms=250):
         pass
     show_id = top.after(delay_ms, show)
     top.after(80, poll)
+    global jobs
+    jobs += 1
     try:
         top.wait_variable(done)              # (the window keeps redrawing and answering while waiting)
     finally:
+        jobs -= 1
         if was_enabled:
             gc.enable()
     try:

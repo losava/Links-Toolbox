@@ -9,9 +9,11 @@ there, else jpeg_win for a plain JPEG, and kept in a small cache under the toolb
 fetched on the window's own thread.
 """
 import hashlib
+import html
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -115,6 +117,7 @@ def parse_record(rec):
         'featured': bool(rec.get('_bWasFeatured')),
         'rated': bool(rec.get('_bHasContentRatings')),
         'thumb': thumb_url(rec),
+        'description': short_blurb(rec.get('_sDescription') or rec.get('_sExcerpt') or ''),
     }
 
 
@@ -281,6 +284,75 @@ def cached_png(url, fetch, folder):
     return png
 
 
+_TAGS = re.compile(r'<[^>]*>')
+_BBCODE = re.compile(r'\[/?[^\]]+\]')
+
+
+def plain_text(value):
+    """Description text with HTML and BBCode tags taken out, and the gaps collapsed."""
+    text = str(value or '')
+    text = re.sub(r'(?i)<\s*br\s*/?\s*>', ' ', text)
+    text = _TAGS.sub(' ', text)
+    text = _BBCODE.sub(' ', text)
+    text = html.unescape(text).replace('\xa0', ' ')
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def short_blurb(value, limit=110):
+    """plain_text cut to about two lines, with an ellipsis when something was cut off."""
+    text = plain_text(value)
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if ' ' in cut:
+        cut = cut.rsplit(' ', 1)[0]
+    cut = cut.strip(' .,;:-')
+    if not cut:
+        cut = text[:limit].rstrip()
+    return cut + '…'
+
+
+# The bottom of the window is this far down the list (1 means the end is already on screen,
+# which is also a short first page that does not fill the window).
+NEAR_BOTTOM = 0.9
+
+
+def view_fraction(pair):
+    """The bottom edge from a canvas yview() pair. 1 means the end of the list is on screen."""
+    try:
+        return float(pair[1])
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+
+
+def more_wanted(last, loading, page, pages, hold=False, ended=False):
+    """True when the list is near the bottom and another page should be fetched.
+
+    loading: a fetch is already running (don't start a second one).
+    hold: the last fetch failed; wait until the player scrolls again.
+    ended: the last page was empty or already loaded.
+    A short first page reports last == 1, so it asks for the next page too.
+    """
+    if loading or hold or ended or page >= pages:
+        return False
+    try:
+        return float(last) >= NEAR_BOTTOM
+    except (TypeError, ValueError):
+        return False
+
+
+def take_new(seen, records):
+    """Records whose id is not in seen, in the same order. seen gains those ids."""
+    out = []
+    for rec in records or []:
+        mid = rec.get('id')
+        if mid in seen:
+            continue
+        seen.add(mid)
+        out.append(rec)
+    return out
+
+
 def stat_line(card):
     """Likes, downloads and views. A dash where the list did not say."""
     def bit(label, n):
@@ -325,6 +397,16 @@ class Browser(ttk.Frame):
         self._scroll_at = 0.0
         self._body_size = None
         self._region_job = None
+        self._seen = set()
+        self._loading_more = False
+        self._more_hold = False
+        self._ended = False
+        self._feed = 0
+        self._more_lbl = None
+        self._filling = False
+        self._stick_top = False
+        self._top_gen = 0
+        self._thumb_slots = []
         self._jobs = queue.Queue()
         self._thumbs = queue.Queue()
         self._thumb_thread = None
@@ -389,8 +471,9 @@ class Browser(ttk.Frame):
         wrap = ttk.Frame(self, padding=(10, 0, 10, 0))
         wrap.pack(fill='both', expand=True)
         self.canvas = tk.Canvas(wrap, highlightthickness=0, background=theme.BG, borderwidth=0)
-        sb = ttk.Scrollbar(wrap, command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=sb.set)
+        sb = ttk.Scrollbar(wrap, command=self._on_scrollbar)
+        self.canvas.configure(yscrollcommand=self._on_yview)
+        self._scrollbar = sb
         sb.pack(side='right', fill='y')
         self.canvas.pack(side='left', fill='both', expand=True)
         self.body = ttk.Frame(self.canvas)
@@ -456,18 +539,30 @@ class Browser(ttk.Frame):
         self.load()
 
     def turn(self, step):
+        """Previous shows that page on its own. Next loads the following page onto the list (the same as scrolling)."""
+        if step > 0:
+            self._more_hold = False
+            self._fetch_more()
+            return
         nxt = self.page_no + step
         if nxt < 1:
-            return
-        pages = page_count(self.count, self.per_page or PER_PAGE)
-        if self.count and nxt > pages:
             return
         self.page_no = nxt
         self.load()
 
     def load(self):
         self._gen += 1
+        self._feed += 1
         gen = self._gen
+        self._loading_more = False
+        self._more_hold = False
+        self._ended = False
+        self._seen = set()
+        self._stick_top = True
+        try:
+            self.canvas.yview_moveto(0)
+        except tk.TclError:
+            pass
         self.status['text'] = 'Loading mods from GameBanana...'
         query, sort, page = self.query, self.sort, self.page_no
 
@@ -487,8 +582,10 @@ class Browser(ttk.Frame):
             self.count = result['count']
             self.per_page = result['per_page'] or PER_PAGE
             self._records = result['records']
+            self._ended = not result['records'] or page >= page_count(self.count, self.per_page or PER_PAGE)
             self._cols = None
             self._show_cards(self._records, gen)
+            self._reset_list_view()
             if query:
                 what = f'Search: {query}'
             else:
@@ -540,22 +637,182 @@ class Browser(ttk.Frame):
         self._run(work, done)
 
     def set_view(self, mode):
-        """Big keeps the wide cards. Cards is the smaller grid. The list itself is not fetched again."""
+        """Big keeps the wide cards. Cards is the smaller grid. The list itself is not fetched again.
+
+        Rebuilding while the list is scrolled down used to leave the canvas looking at empty space, and
+        the pictures stayed blank until the player moved the scrollbar. Put the view back at the top
+        before anything else is drawn on top of that, then ask for the pictures that are now on screen.
+        """
         if mode == self.view and self.cards.winfo_children():
             self._paint_sort()
             return
         self.view = mode
         self._cols = None
+        self._feed += 1
+        self._loading_more = False
+        self._more_hold = False
+        self._stick_top = True
         self._paint_sort()
         if self.view != 'big':
             self.featured_box.pack_forget()
         elif self._featured:
             self._show_featured()
         self._show_cards(self._records, self._gen)
+        self._reset_list_view()
+
+    def _reset_list_view(self):
+        """New cards, then a new scroll region, then the top of the list, then the pictures on screen."""
+        self._stick_top = True
+        self._top_gen += 1
+        token = self._top_gen
+        self._place_at_top()
+        try:
+            self.after_idle(lambda: self._finish_top(token))
+        except tk.TclError:
+            self._finish_top(token)
+
+    def _place_at_top(self):
+        """Drop the old scroll offset first. Keeping it and only shrinking the region leaves a blank list."""
+        try:
+            self.update_idletasks()
+            self.canvas.configure(scrollregion=(0, 0, 1, 1))
+            self.canvas.yview_moveto(0)
+            self.update_idletasks()
+            self._apply_scrollregion()
+            self.canvas.yview_moveto(0)
+            self._scroll_at = 0.0
+        except tk.TclError:
+            pass
+
+    def _finish_top(self, token):
+        if token != self._top_gen:
+            return
+        self._place_at_top()
+        self._stick_top = False
+        self._load_visible_thumbs()
+        self._check_bottom()
+
+    def _apply_scrollregion(self):
+        box = self.canvas.bbox('all')
+        if not box:
+            self.canvas.configure(scrollregion=(0, 0, 1, 1))
+            return
+        x1, y1, x2, y2 = box
+        self.canvas.configure(scrollregion=(x1, y1, max(x2, x1 + 1), max(y2, y1 + 1)))
+
+    def _on_scrollbar(self, *args):
+        """A drag or a click on the scrollbar. The wheel and the deferred wheel burst use _scroll."""
+        self._more_hold = False
+        try:
+            self.canvas.yview(*args)
+        except tk.TclError:
+            return
+        self._check_bottom()
+
+    def _on_yview(self, first, last):
+        try:
+            self._scrollbar.set(first, last)
+        except tk.TclError:
+            return
+        self._check_bottom()
+
+    def _check_bottom(self):
+        """Read yview()[1] after a scroll or a newly added page, and fetch when the end is in view."""
+        if self._filling or self._stick_top or not self._records:
+            return
+        try:
+            last = view_fraction(self.canvas.yview())
+        except tk.TclError:
+            return
+        self._maybe_more(last)
+
+    def _maybe_more(self, last):
+        if not self._records:
+            return
+        pages = page_count(self.count, self.per_page or PER_PAGE) if self.count else 1
+        if not more_wanted(last, self._loading_more, self.page_no, pages, self._more_hold, self._ended):
+            return
+        self._fetch_more()
+
+    def _fetch_more(self):
+        """The next page, on a background thread, added under the cards already shown."""
+        pages = page_count(self.count, self.per_page or PER_PAGE) if self.count else 1
+        if self._loading_more or self._ended or self.page_no >= pages or not self._records:
+            return
+        self._loading_more = True
+        token = self._feed
+        page = self.page_no + 1
+        query, sort = self.query, self.sort
+        self._more_line('Loading more…')
+
+        def work():
+            if query:
+                return search_mods(query, page, fetch=self.fetch)
+            return list_mods(sort, page, fetch=self.fetch)
+
+        def done(result, err):
+            if token != self._feed:
+                return
+            self._loading_more = False
+            if err:
+                self._more_hold = True
+                self._more_line('Could not load more. Scroll again to try.')
+                return
+            fresh = take_new(self._seen, result['records'])
+            if result.get('count'):
+                self.count = result['count']
+            if result.get('per_page'):
+                self.per_page = result['per_page']
+            self.page_no = page
+            pages_now = page_count(self.count, self.per_page or PER_PAGE)
+            self._ended = not result['records'] or self.page_no >= pages_now
+            self._records.extend(fresh)
+            if fresh:
+                self._append_cards(fresh, self._gen)
+                self._load_counts([c['id'] for c in fresh if c['downloads'] is None], self._gen)
+            self._more_line('' if self._ended else '')
+            # the new cards change how far down the list the window sits; look again once they are laid out
+            self.after_idle(self._check_bottom)
+            if query:
+                what = f'Search: {query}'
+            else:
+                what = next(label for _k, label, s in SORTS if s == sort)
+            self.status['text'] = f'{what}. {len(self._records)} mods.'
+            self._set_pager()
+        self._run(work, done)
+
+    def _more_line(self, text):
+        if self._more_lbl is not None:
+            try:
+                self._more_lbl.destroy()
+            except tk.TclError:
+                pass
+            self._more_lbl = None
+        if not text:
+            return
+        self._more_lbl = ttk.Label(self.cards, text=text, foreground=theme.MUTED)
+        self._place_more()
+
+    def _place_more(self):
+        if self._more_lbl is None:
+            return
+        cols = self._cols or 1
+        kids = [w for w in self.cards.winfo_children() if isinstance(w, theme.RoundCard)]
+        row = (len(kids) + cols - 1) // cols if kids else 0
+        try:
+            self._more_lbl.grid(row=row, column=0, columnspan=max(cols, 1), sticky='w', padx=8, pady=10)
+        except tk.TclError:
+            self._more_lbl = None
 
     def _scroll(self, steps):
+        """One applied scroll: a wheel notch, or the deferred burst (several notches flushed together)."""
         self._scroll_at = time.monotonic()
-        self.canvas.yview_scroll(int(steps), 'units')
+        self._more_hold = False
+        try:
+            self.canvas.yview_scroll(int(steps), 'units')
+        except tk.TclError:
+            return
+        self._check_bottom()
 
     def _on_body_configure(self, event):
         size = (event.width, event.height)
@@ -569,9 +826,9 @@ class Browser(ttk.Frame):
     def _sync_region(self):
         self._region_job = None
         try:
-            box = self.canvas.bbox('all')
-            if box:
-                self.canvas.configure(scrollregion=box)
+            self._apply_scrollregion()
+            if self._stick_top:
+                self.canvas.yview_moveto(0)
         except tk.TclError:
             pass
 
@@ -594,23 +851,43 @@ class Browser(ttk.Frame):
             w.grid(row=i // cols, column=i % cols, sticky='nsew', padx=6, pady=6)
         for c in range(8):
             self.cards.columnconfigure(c, weight=1 if c < cols else 0, uniform='cards' if c < cols else '')
+        self._place_more()
 
     def _show_cards(self, records, gen):
-        self._clear_cards()
-        self._stat_labels = {}
-        self._cols = None
-        if not records:
-            ttk.Label(self.cards, text='No mods on this page.', foreground=theme.MUTED).grid(
-                row=0, column=0, sticky='w', padx=8, pady=12)
-            return
-        for i, card in enumerate(records):
-            if self.view == 'grid':
-                self._add_grid_card(card, gen)
-            else:
-                self._add_card(card, gen)
-        self._reflow(self.canvas.winfo_width() or 900)
+        self._filling = True
+        try:
+            self._clear_cards()
+            self._stat_labels = {}
+            self._cols = None
+            self._seen = {c['id'] for c in records}
+            if not records:
+                ttk.Label(self.cards, text='No mods on this page.', foreground=theme.MUTED).grid(
+                    row=0, column=0, sticky='w', padx=8, pady=12)
+                return
+            for i, card in enumerate(records):
+                if self.view == 'grid':
+                    self._add_grid_card(card, gen)
+                else:
+                    self._add_card(card, gen)
+            self._reflow(self.canvas.winfo_width() or 900)
+        finally:
+            self._filling = False
+
+    def _append_cards(self, records, gen):
+        self._filling = True
+        try:
+            for card in records:
+                if self.view == 'grid':
+                    self._add_grid_card(card, gen)
+                else:
+                    self._add_card(card, gen)
+            self._cols = None
+            self._reflow(self.canvas.winfo_width() or 900)
+        finally:
+            self._filling = False
 
     def _clear_cards(self):
+        self._more_lbl = None
         for w in self.cards.winfo_children():
             w.destroy()
 
@@ -621,6 +898,9 @@ class Browser(ttk.Frame):
         thumb = ttk.Label(slot, text='No picture', style='CardMuted.TLabel', anchor='center')
         thumb.pack(expand=True, fill='both')
         if card['thumb']:
+            thumb._thumb_url = card['thumb']
+            thumb._thumb_gen = gen
+            self._thumb_slots.append(thumb)
             self._want_thumb(card['thumb'], thumb, gen)
         return thumb
 
@@ -634,9 +914,12 @@ class Browser(ttk.Frame):
         if card['version']:
             ttk.Label(box, text=card['version'], style='CardMuted.TLabel').pack(anchor='w')
         stats = theme.StatsRow(box)
-        stats.pack(anchor='w', pady=(4, 0))
+        stats.pack(fill='x', pady=(4, 0))
         stats.show(card)
         self._stat_labels[card['id']] = stats
+        if card.get('description'):
+            ttk.Label(box, text=card['description'], style='CardMuted.TLabel', wraplength=300,
+                      justify='left').pack(anchor='w', pady=(6, 0))
         if card['rated']:
             ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel').pack(anchor='w', pady=(2, 0))
         rowb = ttk.Frame(box, style='Card.TFrame')
@@ -654,7 +937,7 @@ class Browser(ttk.Frame):
             anchor='w', pady=(8, 0))
         ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
         stats = theme.StatsRow(box)
-        stats.pack(anchor='w', pady=(4, 0))
+        stats.pack(fill='x', pady=(4, 0))
         stats.show(card)
         self._stat_labels[card['id']] = stats
         if card['rated']:
@@ -682,7 +965,7 @@ class Browser(ttk.Frame):
         ttk.Label(row, text=card['name'], style='CardTitle.TLabel').pack(anchor='w', pady=(8, 0))
         ttk.Label(row, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
         stats = theme.StatsRow(row)
-        stats.pack(anchor='w', pady=(4, 6))
+        stats.pack(fill='x', pady=(4, 6))
         stats.show(card)
         self._featured_stats = stats
         if card['downloads'] is None:
@@ -724,12 +1007,11 @@ class Browser(ttk.Frame):
         status = ttk.Label(frm, text='Looking up the files...', foreground=theme.MUTED, wraplength=480,
                            justify='left')
         status.pack(anchor='w', pady=(8, 0))
-        bar = ttk.Frame(frm)
+        bar = theme.FlowBar(frm)
         bar.pack(fill='x', pady=(12, 0))
-        install = ttk.Button(bar, text='Install', style='Gold.TButton', state='disabled')
-        install.pack(side='right')
-        ttk.Button(bar, text='Mod page', command=lambda: self.open_url(card['url'])).pack(side='right', padx=(0, 6))
-        ttk.Button(bar, text='Close', command=win.destroy).pack(side='left')
+        install = theme.pill(bar, 'Install', state='disabled')
+        theme.pill(bar, 'Mod page', command=lambda: self.open_url(card['url']), kind=2)
+        theme.pill(bar, 'Close', command=win.destroy, kind=3)
         theme.center(win, self)
 
         def work():
@@ -770,7 +1052,7 @@ class Browser(ttk.Frame):
         else:
             self.page_label['text'] = f'Page {self.page_no}'
         self.prev_btn['state'] = 'normal' if self.page_no > 1 else 'disabled'
-        more = (self.page_no < pages) if pages else False
+        more = bool(pages) and self.page_no < pages and not self._ended
         self.next_btn['state'] = 'normal' if more else 'disabled'
 
     def _paint_sort(self):
@@ -779,6 +1061,54 @@ class Browser(ttk.Frame):
         if getattr(self, 'view_big', None):
             self.view_big.set_selected(self.view == 'big')
             self.view_cards.set_selected(self.view == 'grid')
+
+    def _content_y(self, widget):
+        """How far down the scrolled list this widget is, in canvas pixels."""
+        y = 0
+        w = widget
+        while w is not None and w is not self.body:
+            try:
+                y += w.winfo_y()
+            except tk.TclError:
+                return None
+            w = getattr(w, 'master', None)
+        return y
+
+    def _load_visible_thumbs(self):
+        """Ask again for pictures of the cards on screen.
+
+        A view switch builds the cards while the list may still be scrolled down. Pictures fetched in
+        that moment are easy to miss until the player scrolls. Once the list is back at the top, load
+        the ones in view (and just past it) again.
+        """
+        alive = []
+        for label in self._thumb_slots:
+            try:
+                if label.winfo_exists():
+                    alive.append(label)
+            except tk.TclError:
+                pass
+        self._thumb_slots = alive
+        try:
+            height = self.canvas.winfo_height()
+            if height <= 1:
+                height = 700
+            top = self.canvas.canvasy(0)
+            bottom = top + height + 80
+        except tk.TclError:
+            return
+        for label in alive:
+            url = getattr(label, '_thumb_url', '')
+            if not url:
+                continue
+            y = self._content_y(label)
+            if y is None or y > bottom or y + 30 < top:
+                continue
+            try:
+                label._png = None
+            except tk.TclError:
+                continue
+            self._want_thumb(url, label, getattr(label, '_thumb_gen', self._gen))
 
     def _apply_thumb(self, gen, label, png):
         if not png:

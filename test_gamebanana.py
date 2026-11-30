@@ -279,10 +279,112 @@ def test_wheel_steps():
     print('ok wheel')
 
 
+def test_more_and_blurbs():
+    """Near the bottom (including a short page whose end is already on screen), once, without duplicate mods."""
+    assert gb.view_fraction((0.0, 0.91)) == 0.91
+    assert gb.view_fraction(()) == 0.0
+    assert gb.more_wanted(0.9, False, 1, 4) is True
+    assert gb.more_wanted(1.0, False, 1, 4) is True          # first page shorter than the window
+    assert gb.more_wanted(0.89, False, 1, 4) is False
+    assert gb.more_wanted(0.95, True, 1, 4) is False         # a fetch is already running
+    assert gb.more_wanted(0.95, False, 4, 4) is False        # last page
+    assert gb.more_wanted(1.0, False, 2, 4, hold=True) is False
+    assert gb.more_wanted(1.0, False, 2, 4, ended=True) is False
+    seen = {1}
+    fresh = gb.take_new(seen, [{'id': 1, 'name': 'a'}, {'id': 2, 'name': 'b'}, {'id': 2, 'name': 'b'},
+                               {'id': 3, 'name': 'c'}])
+    assert [r['id'] for r in fresh] == [2, 3]
+    assert gb.take_new(seen, [{'id': 2, 'name': 'b'}]) == []
+    assert gb.plain_text('<b>Hello</b><br>there [i]friend[/i] &amp; [url=http://x]link[/url]') == 'Hello there friend & link'
+    assert gb.short_blurb('short and plain') == 'short and plain'
+    cut = gb.short_blurb('one two three four five six seven', limit=12)
+    assert cut.endswith('…') and len(cut) <= 13 and '<' not in cut
+    card = gb.parse_record({**RECORD, '_sDescription': '<p>A [b]nice[/b] forest.</p>'})
+    assert card['description'] == 'A nice forest.'
+    print('ok more and blurbs')
+
+
+def _cards(n):
+    return [{'id': i, 'name': f'Mod {i}', 'author': 'a', 'version': '1', 'likes': 1, 'downloads': 2,
+             'views': 3, 'rated': False, 'thumb': '', 'url': 'http://example.test/m', 'description': 'A hat'}
+            for i in range(n)]
+
+
+def test_scroll_and_view_switch():
+    """The bottom check uses yview()[1] after a scroll, and Big/Cards puts the list back at the top."""
+    import tkinter as tk
+    import theme
+    root = tk.Tk()
+    theme.apply(root)
+    root.geometry('720x300')
+    browser = gb.Browser(root, object())
+    browser.pack(fill='both', expand=True)
+    fetched = []
+
+    def grab():
+        browser._loading_more = True          # the real fetch does this before the thread starts
+        fetched.append(gb.view_fraction(browser.canvas.yview()))
+
+    browser._fetch_more = grab
+    browser._records = _cards(8)
+    browser._gen = 1
+    browser.count = 40
+    browser.per_page = 12
+    browser.page_no = 1
+    browser._show_cards(browser._records, 1)
+    root.update()
+    browser.canvas.yview_moveto(1)
+    root.update()
+    browser._stick_top = False
+    browser._check_bottom()
+    assert fetched and fetched[-1] >= gb.NEAR_BOTTOM, fetched
+    # still at the bottom, but a fetch is already running: do not start another
+    browser._loading_more = True
+    browser._check_bottom()
+    assert len(fetched) == 1
+    browser._loading_more = False
+    browser.canvas.yview_moveto(0)
+    root.update()
+    browser._check_bottom()
+    assert len(fetched) == 1                     # the top of a long list does not fetch
+    # wheel / deferred burst: _scroll is what both call, then they read yview()[1]
+    browser._loading_more = False
+    browser._scroll(80)
+    root.update()
+    if gb.view_fraction(browser.canvas.yview()) >= gb.NEAR_BOTTOM:
+        assert len(fetched) == 2
+    else:
+        assert len(fetched) == 1
+    # scrollbar drag
+    before = len(fetched)
+    browser._loading_more = False
+    browser._on_scrollbar('moveto', '0.95')
+    root.update()
+    assert len(fetched) == before + 1
+    assert fetched[-1] >= gb.NEAR_BOTTOM
+    # switched while scrolled down: cards rebuilt, view at the top, pictures asked for after that
+    browser.canvas.yview_moveto(1)
+    root.update()
+    assert browser.canvas.yview()[0] > 0.05, browser.canvas.yview()
+    asked = []
+    browser._load_visible_thumbs = lambda: asked.append(browser.canvas.yview()[0])
+    browser.set_view('grid')
+    root.update()
+    top = browser.canvas.yview()[0]
+    assert top < 0.02, browser.canvas.yview()
+    assert asked and asked[0] < 0.02, asked
+    shown = [w for w in browser.cards.winfo_children() if isinstance(w, theme.RoundCard)]
+    assert len(shown) == 8
+    root.destroy()
+    print('ok scroll and view switch')
+
+
 if __name__ == '__main__':
     test_urls_and_parse()
     test_lists_use_the_fake_fetch()
     test_pictures_and_cache()
     test_install_checks()
     test_wheel_steps()
+    test_more_and_blurbs()
+    test_scroll_and_view_switch()
     print('ok')

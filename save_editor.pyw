@@ -200,10 +200,10 @@ class EditDialog(tk.Toplevel):
             w.pack(fill='x')
             w.focus_set()
             self.bind('<Return>', lambda _e: self.ok())
-        btn = ttk.Frame(frm)
+        btn = theme.FlowBar(frm)
         btn.pack(fill='x', pady=(12, 0))
-        ttk.Button(btn, text='Cancel', command=self.destroy).pack(side='right')
-        ttk.Button(btn, text='OK', command=self.ok).pack(side='right', padx=(0, 8))
+        theme.pill(btn, 'OK', command=self.ok)
+        theme.pill(btn, 'Cancel', command=self.destroy, kind=3)
         self.bind('<Escape>', lambda _e: self.destroy())
         theme.center(self, app)
         self.grab_set()
@@ -313,19 +313,17 @@ class App(ttk.Frame):
 
         bottom = ttk.Frame(self, padding=(10, 6, 10, 10))
         bottom.pack(side='bottom', fill='x')
-        self.play_btn = ttk.Button(bottom, text='Save and play', command=self.save_and_play)
-        self.play_btn.pack(side='right')
-        self.save_btn = ttk.Button(bottom, text='Save', command=self.save, state='disabled')
-        self.save_btn.pack(side='right', padx=(0, 6))
-        ttk.Button(bottom, text='Save to...', command=self.save_to_dialog).pack(side='right', padx=(0, 6))
-        ttk.Checkbutton(bottom, text='Save while the game runs', variable=nxsave.ignore_running_var(self),
-                        command=self.toggle_ignore_running).pack(side='right', padx=(0, 12))
-        self.revert_btn = ttk.Button(bottom, text='Undo all edits', command=self.revert, state='disabled')
-        self.revert_btn.pack(side='right', padx=(0, 8))
-        # (packed last: a long status line wraps in the room the buttons leave, never pushing them off the window)
         self.status = theme.wrapping_label(bottom)
-        self.status.pack(side='left', fill='x', expand=True)
-        ttk.Button(bottom, text='Backups folder', command=self.open_backups).pack(side='right', padx=(0, 8))
+        self.status.pack(fill='x')
+        actions = theme.FlowBar(bottom)
+        actions.pack(fill='x', pady=(6, 0))
+        self.play_btn = theme.pill(actions, 'Save and play', command=self.save_and_play)
+        self.save_btn = theme.pill(actions, 'Save', command=self.save, kind=1, state='disabled')
+        theme.pill(actions, 'Save to...', command=self.save_to_dialog, kind=2)
+        self.revert_btn = theme.pill(actions, 'Undo all edits', command=self.revert, kind=3, state='disabled')
+        theme.pill(actions, 'Backups folder', command=self.open_backups, kind=2)
+        ttk.Checkbutton(actions, text='Save while the game runs', variable=nxsave.ignore_running_var(self),
+                        command=self.toggle_ignore_running)
 
         self.book = ttk.Notebook(self)
         self.book.pack(fill='both', expand=True, padx=10)
@@ -374,9 +372,8 @@ class App(ttk.Frame):
         self.vars = {}
 
         def box(col, row, title):
-            f = ttk.LabelFrame(tab, text=title, padding=(10, 6))
-            f.grid(row=row, column=col, sticky='nsew', padx=5, pady=5)
-            f.columnconfigure(1, weight=1)
+            card, f = theme.section(tab, title)
+            card.grid(row=row, column=col, sticky='nsew', padx=5, pady=5)
             return f
 
         def spin(frame, r, label, key, lo, hi, step=1, note=''):
@@ -400,10 +397,10 @@ class App(ttk.Frame):
             return w
 
         def buttons(frame, r, *pairs):
-            bar = ttk.Frame(frame)
-            bar.grid(row=r, column=0, columnspan=3, sticky='w', pady=(6, 0))
-            for text, cmd in pairs:
-                ttk.Button(bar, text=text, command=cmd).pack(side='left', padx=(0, 6))
+            bar = theme.FlowBar(frame, style='Card.TFrame')
+            bar.grid(row=r, column=0, columnspan=3, sticky='ew', pady=(6, 0))
+            for i, (text, cmd) in enumerate(pairs):
+                theme.pill(bar, text, command=cmd, kind=i, canvas_bg=theme.PANEL)
 
         f = box(0, 0, 'Hearts, magic and rupees')
         spin(f, 0, 'Heart containers', 'max_hearts', 3, 20)
@@ -414,13 +411,12 @@ class App(ttk.Frame):
         spin(f, 5, 'Rupees', 'rupees', 0, 1000)
         buttons(f, 6, ('Full hearts', lambda: self.fill_stat('hearts')),
                 ('Full magic', lambda: self.fill_stat('magic')), ('Full wallet', lambda: self.fill_stat('rupees')))
-        age = ttk.Frame(f)
-        age.grid(row=7, column=0, columnspan=3, sticky='w', pady=(10, 0))
-        ttk.Label(age, text='Age').pack(side='left')
-        self.age_label = ttk.Label(age, text='', foreground=theme.GOLD, font=(theme.FAMILY, 9, 'bold'))
-        self.age_label.pack(side='left', padx=(8, 6))
-        self.age_btn = ttk.Button(age, text='Switch age', command=self.switch_age)
-        self.age_btn.pack(side='left')
+        age = theme.FlowBar(f, style='Card.TFrame')
+        age.grid(row=7, column=0, columnspan=3, sticky='ew', pady=(10, 0))
+        ttk.Label(age, text='Age', style='Card.TLabel')
+        self.age_label = ttk.Label(age, text='', foreground=theme.GOLD, font=(theme.FAMILY, 9, 'bold'),
+                                   style='Card.TLabel')
+        self.age_btn = theme.pill(age, 'Switch age', command=self.switch_age, kind=1, canvas_bg=theme.PANEL)
 
         f = box(0, 1, 'Slot picture')
         self.picture = ttk.Label(f, text='', foreground=theme.MUTED, cursor='hand2', anchor='center')
@@ -481,16 +477,16 @@ class App(ttk.Frame):
         w.pack(side='left', padx=(6, 0))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_inventory())
 
-        act = ttk.Frame(tab)
+        act = theme.FlowBar(tab)
         act.pack(side='bottom', fill='x', pady=(6, 0))
-        ttk.Button(act, text='Give', command=lambda: self.give_items(True)).pack(side='left')
-        ttk.Button(act, text='Take away', command=lambda: self.give_items(False)).pack(side='left', padx=(6, 0))
-        ttk.Button(act, text='Give everything missing', command=self.give_all).pack(side='left', padx=(18, 0))
+        theme.pill(act, 'Give', command=lambda: self.give_items(True))
+        theme.pill(act, 'Take away', command=lambda: self.give_items(False), kind=3)
+        theme.pill(act, 'Give everything missing', command=self.give_all, kind=1)
         self.clear_found = tk.BooleanVar(value=False)
         ttk.Checkbutton(act, text='Taking away also forgets it was found (its "found" flags)',
-                        variable=self.clear_found).pack(side='left', padx=(18, 0))
+                        variable=self.clear_found)
         ttk.Label(act, text='Double-click: give / take away.  Ctrl/Shift-click: pick several.',
-                  foreground=theme.MUTED).pack(side='right')
+                  foreground=theme.MUTED)
 
         cols = (('item', 'Item', 240, True), ('group', 'Group', 100, False), ('age', 'Age', 70, False),
                 ('have', 'Have', 70, False), ('id', 'Name in the game files', 300, True))
@@ -522,14 +518,13 @@ class App(ttk.Frame):
                          values=['All', 'On', 'Off', 'Edited'])
         w.pack(side='left', padx=(6, 0))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_flags())
-        act = ttk.Frame(tab)
+        act = theme.FlowBar(tab)
         act.pack(side='bottom', fill='x', pady=(6, 0))
-        ttk.Button(act, text='Set on', command=lambda: self.set_flags(True)).pack(side='left')
-        ttk.Button(act, text='Set off', command=lambda: self.set_flags(False)).pack(side='left', padx=(6, 0))
+        theme.pill(act, 'Set on', command=lambda: self.set_flags(True))
+        theme.pill(act, 'Set off', command=lambda: self.set_flags(False), kind=3)
         self.flag_count = ttk.Label(act, text='', foreground=theme.MUTED)
-        self.flag_count.pack(side='left', padx=(18, 0))
         ttk.Label(act, text='Double-click or Space: switch.  Some quests need several flags and items together.',
-                  foreground=theme.MUTED).pack(side='right')
+                  foreground=theme.MUTED)
         cols = (('flag', 'Flag', 560, True), ('group', 'Group', 180, False), ('value', 'Value', 70, False))
         frm, self.flag_tree = make_tree(tab, cols, select='extended')
         frm.pack(fill='both', expand=True)
@@ -1385,15 +1380,14 @@ class App(ttk.Frame):
         slot_var = tk.StringVar(value=s.label)
         ttk.Combobox(row, textvariable=slot_var, state='readonly', width=10,
                      values=[f'Slot {n}' for n in range(1, 7)]).pack(side='left', padx=(8, 12))
-        ttk.Button(row, text='All', command=lambda: [v.set(True) for v, *_ in checks]).pack(side='left')
-        ttk.Button(row, text='None', command=lambda: [v.set(False) for v, *_ in checks]).pack(side='left',
-                                                                                         padx=(6, 0))
+        theme.pill(row, 'All', command=lambda: [v.set(True) for v, *_ in checks], kind=1).pack(side='left')
+        theme.pill(row, 'None', command=lambda: [v.set(False) for v, *_ in checks], kind=3).pack(
+            side='left', padx=(6, 0))
         ttk.Label(frm, text='What is in that slot now is copied into the backups folder first. Close every game '
                             'before saving.', foreground=theme.MUTED, wraplength=560, justify='left').pack(
             anchor='w', pady=(10, 0))
-        bar = ttk.Frame(frm)
+        bar = theme.FlowBar(frm)
         bar.pack(fill='x', pady=(12, 0))
-        ttk.Button(bar, text='Cancel', command=win.destroy).pack(side='right')
 
         def go():
             targets = [(app, d) for v, app, d in checks if v.get()]
@@ -1402,7 +1396,8 @@ class App(ttk.Frame):
             n = int(slot_var.get().split()[-1]) - 1
             win.destroy()
             self.save_to(targets, n)
-        ttk.Button(bar, text='Save', command=go).pack(side='right', padx=(0, 8))
+        theme.pill(bar, 'Save', command=go)
+        theme.pill(bar, 'Cancel', command=win.destroy, kind=3)
         win.bind('<Escape>', lambda _e: win.destroy())
         theme.center(win, self)
         win.grab_set()

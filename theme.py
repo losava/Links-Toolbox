@@ -650,32 +650,40 @@ class PillButton(tk.Canvas):
 
 
 class Chip(tk.Canvas):
-    """A small rounded count, not a button (Likes 12)."""
+    """A rounded count. One line, or a label with the number under it so three chips can share one width."""
 
-    def __init__(self, master, text, fill=None):
+    def __init__(self, master, text, fill=None, lines=None):
         self._fill = fill or mix(PANEL, GOLD, 0.28)
-        super().__init__(master, height=24, highlightthickness=0, background=PANEL, borderwidth=0)
+        self._lines = tuple(lines) if lines else (text,)
         self._text = text
+        tall = len(self._lines) > 1
+        super().__init__(master, height=40 if tall else 24, highlightthickness=0, background=PANEL, borderwidth=0)
         _track(self)
-        super().configure(width=max(72, 20 + len(text) * 7))
+        super().configure(width=88 if tall else max(72, 20 + len(text) * 7))
         self.bind('<Configure>', lambda _e: self.redraw())
         self.redraw()
 
     def set_text(self, text):
         self._text = text
-        super().configure(width=max(72, 20 + len(text) * 7))
+        self._lines = (text,)
+        super().configure(width=max(72, 20 + len(text) * 7), height=24)
         self.redraw()
 
     def redraw(self):
         self.delete('all')
+        tall = len(self._lines) > 1
         w = max(self.winfo_width(), 64)
-        h = max(self.winfo_height(), 22)
+        h = max(self.winfo_height(), 36 if tall else 22)
         try:
             super().configure(background=PANEL)
         except tk.TclError:
             return
         round_rect(self, 1, 1, w - 2, h - 2, h // 2, fill=self._fill, outline=self._fill)
-        self.create_text(w / 2, h / 2, text=self._text, fill=TEXT, font=(FAMILY, 8, 'bold'))
+        if tall:
+            self.create_text(w / 2, h * 0.34, text=self._lines[0], fill=TEXT, font=(FAMILY, 8, 'bold'))
+            self.create_text(w / 2, h * 0.70, text=self._lines[1], fill=TEXT, font=(FAMILY, 9, 'bold'))
+        else:
+            self.create_text(w / 2, h / 2, text=self._lines[0], fill=TEXT, font=(FAMILY, 8, 'bold'))
 
 
 class RoundCard(tk.Frame):
@@ -715,11 +723,13 @@ class RoundCard(tk.Frame):
         self.canvas.tag_lower('card')
 
 
-class StatsRow(FlowBar):
-    """Likes, downloads and views as separate rounded chips. show(card) fills them again. They wrap if the card is narrow."""
+class StatsRow(ttk.Frame):
+    """Likes, downloads and views: three chips of the same width, the same gap, one row."""
 
     def __init__(self, master):
         super().__init__(master, style='Card.TFrame')
+        for col in range(3):
+            self.columnconfigure(col, weight=1, uniform='stats')
 
     def show(self, card):
         self._card = card
@@ -727,8 +737,63 @@ class StatsRow(FlowBar):
             w.destroy()
         fills = (mix(PANEL, GOLD, 0.4), mix(PANEL, SELECT, 0.55), mix(PANEL, HOVER, 0.9))
         bits = (('Likes', card.get('likes')), ('Downloads', card.get('downloads')), ('Views', card.get('views')))
-        for (label, n), fill in zip(bits, fills):
-            text = f'{label} {n:,}' if isinstance(n, int) else f'{label} -'
-            Chip(self, text, fill=fill)
-        self._width = 0
-        self._layout(max(self.winfo_width(), 220))
+        for col, ((label, n), fill) in enumerate(zip(bits, fills)):
+            value = f'{n:,}' if isinstance(n, int) else '-'
+            chip = Chip(self, f'{label} {value}', fill=fill, lines=(label, value))
+            chip.grid(row=0, column=col, sticky='ew', padx=3, pady=1)
+
+
+def pill(parent, text, command=None, kind=0, state='normal', canvas_bg=None):
+    """A pill button. kind 0 is the gold one; 1, 2 and 3 are the alternating tints used along a row."""
+    fills = (None, mix(PANEL, GOLD, 0.22), mix(PANEL, SELECT, 0.45), mix(PANEL, HOVER, 0.8))
+    return PillButton(parent, text=text, command=command, primary=(kind == 0),
+                      fill=fills[kind % 4], canvas_bg=canvas_bg or BG, state=state)
+
+
+def section(parent, title):
+    """A rounded card and the frame to put its contents in. Pack or grid the card."""
+    card = RoundCard(parent, radius=16)
+    ttk.Label(card.inner, text=title, style='CardTitle.TLabel').pack(anchor='w', pady=(0, 6))
+    body = ttk.Frame(card.inner, style='Card.TFrame')
+    body.pack(fill='both', expand=True)
+    body.columnconfigure(1, weight=1)
+    return card, body
+
+
+def scroll_frame(parent):
+    """(outer, inner). outer fills the page; inner is the scrolled contents, so a long page is not cut off."""
+    outer = ttk.Frame(parent)
+    canvas = tk.Canvas(outer, highlightthickness=0, background=BG, borderwidth=0)
+    bar = ttk.Scrollbar(outer, command=canvas.yview)
+    canvas.configure(yscrollcommand=bar.set)
+    bar.pack(side='right', fill='y')
+    canvas.pack(side='left', fill='both', expand=True)
+    inner = ttk.Frame(canvas, padding=16)
+    win = canvas.create_window(0, 0, window=inner, anchor='nw')
+
+    def fit_inner(_e=None):
+        try:
+            canvas.configure(scrollregion=canvas.bbox('all') or (0, 0, 0, 0))
+        except tk.TclError:
+            pass
+
+    def fit_width(event):
+        try:
+            canvas.itemconfigure(win, width=event.width)
+        except tk.TclError:
+            pass
+
+    inner.bind('<Configure>', fit_inner)
+    canvas.bind('<Configure>', fit_width)
+    clip_canvas(canvas)
+    attach_wheel(outer, lambda steps: canvas.yview_scroll(int(steps), 'units'), cover_children=True)
+
+    class _Bg:
+        def redraw(_self):
+            try:
+                canvas.configure(background=BG)
+            except tk.TclError:
+                pass
+
+    _track(_Bg())
+    return outer, inner

@@ -304,8 +304,22 @@ def profile_romfs(game=None):
     return _PROTOCOL[exe] >= 2
 
 
+def _link_tree(src, dest):
+    """dest: the same files as src, each a hard link (no extra space; the game leaves folder links out), or a copy
+    when it can't be (another drive)."""
+    for dirpath, _dirs, names in os.walk(src):
+        out = dest / Path(dirpath).relative_to(src)
+        out.mkdir(parents=True, exist_ok=True)
+        for n in names:
+            try:
+                os.link(Path(dirpath) / n, out / n)
+            except OSError:
+                shutil.copy2(Path(dirpath) / n, out / n)
+
+
 def _drop_profile_mod(d):
-    """Removes a profile mod folder the toolbox made: its romfs link first (never the mod it points to)."""
+    """Removes a profile mod folder the toolbox made: an old romfs folder link first (never the mod it points to);
+    its hard links go with it (the mod's own files stay)."""
     if nxsave.is_link(d / 'romfs'):
         nxsave.remove_link(d / 'romfs')
     shutil.rmtree(d)
@@ -318,7 +332,7 @@ def sync_profile_patches(folders, game=None, romfs=()):
     them in at the next build (Build game, or a start: it builds again by itself when they changed). The ones the
     toolbox made earlier for mods now off or gone are taken out; mods the player put there are left alone.
     romfs: the mods that are on; when the game plays the profile's mods folder (profile_romfs), each of them (and
-    ~Merged Packs, ~Size Table) gets one there too, its romfs a link to the mod's own (nothing copied)."""
+    ~Merged Packs, ~Size Table) gets one there too, its romfs files hard links to the mod's own (no extra space)."""
     import json
     game = Path(game or GAME)
     profile = nxsave.longshot_profile(game)
@@ -354,15 +368,16 @@ def sync_profile_patches(folders, game=None, romfs=()):
             (dest / 'exefs').mkdir()
             for f in patches:
                 shutil.copy2(f, dest / 'exefs' / f.name)
-        target = Path(os.path.realpath(MODS / folder / 'romfs')) if folder in linked else None
         here = dest / 'romfs'
-        if nxsave.is_link(here) and (target is None or nxsave.link_target(here) != target):
+        if nxsave.is_link(here):          # (v1.7.1's folder link: the game leaves those out)
             nxsave.remove_link(here)
-        if target is not None and not here.exists():
-            nxsave.make_link(here, target)
+        elif here.is_dir():
+            shutil.rmtree(here)           # (this folder's own hard links or copies: the mod's files stay)
+        if folder in linked:
+            _link_tree(Path(os.path.realpath(MODS / folder / 'romfs')), here)
         (dest / 'mod.json').write_text(json.dumps({
             'name': plain(folder), 'made_by': PROFILE_MARK, 'from': str(MODS / folder),
-            'note': 'Put here by Link\'s Tool Box so Longshot loads this mod (its romfs is a link to the mod\'s own) '
+            'note': 'Put here by Link\'s Tool Box so Longshot loads this mod (its romfs files are hard links to the mod\'s) '
                     'and builds in its code patches. Switch the mod on or off in the toolbox: it updates this folder.'},
             indent=2) + '\n', encoding='utf-8')
 

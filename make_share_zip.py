@@ -23,7 +23,7 @@ PYTHON = HERE.parent / 'python'
 OUT = HERE / 'share' / 'Link Toolbox.zip'
 APP = ('toolbox.pyw', 'mod_loader.pyw', 'save_editor.pyw', 'nxsave.py', 'oot_catalog.py', 'jpeg_win.py',
        'size_table.py', 'pack_merge.py', 'byml_rw.py', 'theme.py', 'icons.py', 'updater.py', 'install.py', 'builds.py', 'busy.py',
-       'code_mods.py', 'code_mods_ui.py', 'dragdrop.py')
+       'code_mods.py', 'code_mods_ui.py', 'dragdrop.py', 'gamebanana_ui.py')
 INSTALL_BAT = '''@echo off
 rem Installs Link's Tool Box for this user (Start menu, Desktop, Windows Settings > Apps), or upgrades the installed one.
 start "" "%~dp0python\\pythonw.exe" "%~dp0app\\install.py"
@@ -49,12 +49,13 @@ The game folder
     the Folders tab.
 
 Tabs
-    Mods         switch the mods in the game's mods folder on and off, set which wins, Save and play.
+    Home         the game, a Play button, and a short list of your mods.
+    My Mods      switch the mods in the game's mods folder on and off, set which wins, Save and play.
                  Longshot loads mods from the "mods" folder next to longshot.exe (Triforce works too).
+    GameBanana   browse Ocarina of Time mods, then install one. Or paste a mod's page.
     Save editor  pick a slot. Stats (hearts, magic, rupees, bags, ammo, bottles, keys), Inventory (give or take
                  away items), Progress (story flags), All entries (every value). Click a column heading to sort.
-    Folders      another game, mods or saves folder.
-    Look         the colours: a theme (dark green, grey, blue, purple, light), the accent, each tab's colour.
+    Settings     Folders (another game, mods or saves folder), Look (colours) and Updates.
 
 Before saving a save: CLOSE THE GAME. The game writes over the save files when it saves.
 Every save first copies the old files into app\\backups (the "Backups folder" button opens it).

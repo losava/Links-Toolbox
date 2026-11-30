@@ -1,10 +1,10 @@
-"""Link's Tool Box: the mod loader and the save editor in one window, a tab each.
+"""Link's Tool Box: the mod loader and the save editor in one window.
 
-    Mods          switch the mods in game/mods on and off, set their order, Save and play (mod_loader.pyw)
+    Home          the game, Play, and a short list of your mods
+    My Mods       switch mods on and off, set their order, Save and play (mod_loader.pyw)
+    GameBanana    browse Ocarina of Time mods and install one (gamebanana_ui.py)
     Save editor   every entry of a save by name, the Give buttons (save_editor.pyw)
-    Folders       use another game, mods or saves folder (kept in toolbox_settings.json, which the two use on
-                  their own too)
-    Look          the theme, the accent colour and each tab's colour (theme.py)
+    Settings      Folders, Look and Updates
 
 Run:  python\\pythonw.exe save-editor\\toolbox.pyw      (or Link Toolbox.bat). The two still open on their own too.
 """
@@ -73,13 +73,26 @@ from tkinter import colorchooser  # noqa: E402
 
 BASE_TITLE = nxsave.APP_NAME
 CREDIT = 'Cum_Dumpster'      # the watermark along the bottom of the window
+# the sidebar: key, the label, the colour name (theme.TAB_COLORS)
+NAV = (
+    ('home', 'Home', 'Home'),
+    ('mods', 'My Mods', 'My Mods'),
+    ('banana', 'GameBanana', 'GameBanana'),
+    ('saves', 'Save editor', 'Save editor'),
+    ('settings', 'Settings', 'Settings'),
+)
 
 
 def load(name):
-    """A .pyw module of this folder (import does not look at .pyw files)."""
-    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + '.pyw'))
+    """A .pyw module of this folder (import does not look at .pyw files). SourceFileLoader is used so a .pyw still
+    loads where Python only treats .py as source (Linux)."""
+    import importlib.machinery
+    path = os.path.join(HERE, name + '.pyw')
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    spec = importlib.util.spec_from_loader(name, loader)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[name] = module
+    loader.exec_module(module)
     return module
 
 
@@ -114,35 +127,298 @@ class Toolbox:
     def __init__(self, root):
         self.root = root
         root.title(BASE_TITLE)
-        root.geometry('1100x720')
-        root.minsize(760, 440)
+        root.geometry('1180x760')
+        root.minsize(920, 540)
         self.titles = {}
+        self.page = 'home'
+        self.nav_mark = {}
+        self.nav_buttons = {}
         ttk.Label(root, text=f"{nxsave.APP_NAME}  ·  by {CREDIT}", foreground=theme.FAINT,
                   font=(theme.FAMILY, 8, 'italic')).pack(side='bottom', anchor='e', padx=10, pady=(0, 4))
-        self.book = ttk.Notebook(root)
-        self.book.pack(fill='both', expand=True, padx=6, pady=6)
-        self.mods = mod_loader.App(self.book, on_title=lambda t: self.set_title('mods', t), after_play=self.after_play)
-        self.book.add(self.mods, text='Mods')
-        # (Save and play in the save editor: its edits are saved, then the Mods tab saves the mods and starts the game)
-        self.saves = save_editor.App(self.book, on_title=lambda t: self.set_title('saves', t),
+        body = ttk.Frame(root)
+        body.pack(fill='both', expand=True)
+        self._build_sidebar(body)
+        self.content = ttk.Frame(body)
+        self.content.pack(side='left', fill='both', expand=True)
+        self.content.rowconfigure(0, weight=1)
+        self.content.columnconfigure(0, weight=1)
+
+        self.mods = mod_loader.App(self.content, on_title=lambda t: self.set_title('mods', t),
+                                   after_play=self.after_play)
+        self.home = self.make_home()
+        import gamebanana_ui
+        self.banana = gamebanana_ui.Browser(self.content, self.mods)
+        self.saves = save_editor.App(self.content, on_title=lambda t: self.set_title('saves', t),
                                      on_play=lambda: self.mods.play())
-        self.book.add(self.saves, text='Save editor')
-        # (mods dragged onto the window from Explorer: the Mods tab comes to the front and adds them)
-        try:
-            import dragdrop
-            dragdrop.enable(root, self.dropped)
-        except Exception:
-            pass
+        self.settings = ttk.Frame(self.content)
+        self.book = ttk.Notebook(self.settings)
+        self.book.pack(fill='both', expand=True, padx=8, pady=8)
         self.folders = self.make_folders_tab()
         self.book.add(self.folders, text='Folders')
         self.look = self.make_look_tab()
         self.book.add(self.look, text='Look')
         self.updates = self.make_updates_tab()
         self.book.add(self.updates, text='Updates')
-        theme.color_tabs(self.book, ['Mods', 'Save editor', 'Folders', 'Look', 'Updates'])
-        self.book.bind('<<NotebookTabChanged>>', lambda _e: self.on_tab(), add='+')
+        theme.color_tabs(self.book, ['Folders', 'Look', 'Updates'])
+        self.book.bind('<<NotebookTabChanged>>', lambda _e: self.on_settings_tab(), add='+')
+        try:
+            import dragdrop
+            dragdrop.enable(root, self.dropped)
+        except Exception:
+            pass
+        self.pages = {'home': self.home, 'mods': self.mods, 'banana': self.banana,
+                      'saves': self.saves, 'settings': self.settings}
+        for frame in self.pages.values():
+            frame.grid(row=0, column=0, sticky='nsew')
+        self.mods.on_filled = self.refresh_home
+        theme.color_nav(self.restyle_shell)
         root.protocol('WM_DELETE_WINDOW', self.close)
-        self.on_tab()
+        self.refresh_home()
+        self.show('home')
+
+    def _build_sidebar(self, body):
+        side = ttk.Frame(body, style='Sidebar.TFrame', width=208)
+        side.pack(side='left', fill='y')
+        side.pack_propagate(False)
+        self.sidebar = side
+        self.sidebar_edge = tk.Frame(body, width=2, background=theme.GOLD)
+        self.sidebar_edge.pack(side='left', fill='y')
+        head = ttk.Frame(side, style='Sidebar.TFrame', padding=(14, 16, 14, 6))
+        head.pack(fill='x')
+        logo = self._logo_image()
+        if logo is not None:
+            ttk.Label(head, image=logo, style='Sidebar.TLabel').pack(anchor='w')
+        ttk.Label(head, text="Link's Tool Box", style='SidebarTitle.TLabel').pack(anchor='w', pady=(8, 0))
+        nav = ttk.Frame(side, style='Sidebar.TFrame', padding=(10, 10, 10, 8))
+        nav.pack(fill='both', expand=True)
+        for key, label, _color in NAV:
+            btn = ttk.Button(nav, text=label, command=lambda k=key: self.show(k))
+            btn.pack(fill='x', pady=2)
+            self.nav_buttons[key] = btn
+        foot = ttk.Frame(side, style='Sidebar.TFrame', padding=(14, 8, 14, 16))
+        foot.pack(fill='x', side='bottom')
+        self.foot_game = ttk.Label(foot, text='', style='Sidebar.TLabel')
+        self.foot_game.pack(anchor='w')
+        self.foot_ver = ttk.Label(foot, text='', style='SidebarMuted.TLabel', wraplength=176, justify='left')
+        self.foot_ver.pack(anchor='w', pady=(2, 0))
+
+    def _logo_image(self):
+        """The toolbox's own icon, small, for the sidebar. None when it cannot be drawn."""
+        try:
+            import icons
+            path = icons.PNG
+            if not path.is_file():
+                photo = getattr(self.root, '_icon_photo', None)
+                if photo is None:
+                    return None
+                self._logo = photo.subsample(max(1, photo.width() // 40), max(1, photo.height() // 40))
+                return self._logo
+            img = tk.PhotoImage(master=self.root, file=str(path))
+            factor = max(1, img.width() // 40)
+            self._logo = img.subsample(factor, factor)
+            return self._logo
+        except (tk.TclError, OSError, AttributeError):
+            return None
+
+    def _game_lines(self):
+        """('Ocarina of Time', 'Longshot · nightly-…') for the sidebar and the Home banner."""
+        game = nxsave.game_dir()
+        if not game.exists():
+            return 'Ocarina of Time', 'No game found'
+        app = nxsave.app_of(game)
+        if app == 'Game files':
+            app = 'Game folder'
+        try:
+            ver = nxsave.build_version(game) or ''
+        except Exception:
+            ver = ''
+        return 'Ocarina of Time', app + (f' · {ver}' if ver else '')
+
+    def make_home(self):
+        page = ttk.Frame(self.content)
+        banner = tk.Frame(page, background=theme.GOLD)
+        banner.pack(fill='x', padx=16, pady=(16, 0))
+        self.banner_edge = banner
+        inner = ttk.Frame(banner, style='Banner.TFrame', padding=(16, 14))
+        inner.pack(fill='x', padx=1, pady=1)
+        text = ttk.Frame(inner, style='Banner.TFrame')
+        text.pack(side='left', fill='x', expand=True)
+        self.banner_title = ttk.Label(text, text='Ocarina of Time', style='BannerTitle.TLabel')
+        self.banner_title.pack(anchor='w')
+        self.banner_sub = ttk.Label(text, text='', style='BannerSub.TLabel')
+        self.banner_sub.pack(anchor='w', pady=(2, 0))
+        self.home_play = ttk.Button(inner, text='Play', style='Gold.TButton', command=self.home_play_go)
+        self.home_play.pack(side='right', padx=(16, 0))
+        self.home_play.bind('<Button-1>', lambda _e: self.home_play_why(), add='+')
+        self.home_why = ttk.Label(page, text='', foreground=theme.MUTED, wraplength=720, justify='left')
+        self.home_why.pack(anchor='w', padx=18, pady=(6, 0))
+
+        cards = ttk.Frame(page)
+        cards.pack(fill='x', padx=16, pady=(14, 0))
+        self.stat_labels = {}
+        for i, (key, title) in enumerate((('installed', 'Installed mods'), ('enabled', 'Turned on'),
+                                          ('conflict', 'With conflicts'))):
+            card = ttk.Frame(cards, style='Card.TFrame', padding=(12, 10))
+            card.grid(row=0, column=i, sticky='nsew', padx=(0 if i == 0 else 8, 0))
+            cards.columnconfigure(i, weight=1)
+            ttk.Label(card, text=title, style='CardMuted.TLabel').pack(anchor='w')
+            num = ttk.Label(card, text='0', style='CardValue.TLabel')
+            num.pack(anchor='w')
+            self.stat_labels[key] = num
+
+        ttk.Label(page, text='Your mods', font=(theme.FAMILY, 11, 'bold')).pack(anchor='w', padx=16, pady=(16, 4))
+        ttk.Label(page, text='Click On to turn a mod on or off. Press Save on My Mods to keep it.',
+                  foreground=theme.MUTED).pack(anchor='w', padx=16)
+        listf = ttk.Frame(page, padding=(16, 6, 16, 12))
+        listf.pack(fill='both', expand=True)
+        self.home_tree = ttk.Treeview(listf, columns=('on', 'name'), show='headings', selectmode='browse')
+        self.home_tree.heading('on', text='On')
+        self.home_tree.heading('name', text='Mod')
+        self.home_tree.column('on', width=64, stretch=False, anchor='center')
+        self.home_tree.column('name', width=320, stretch=True, anchor='w')
+        sb = ttk.Scrollbar(listf, command=self.home_tree.yview)
+        self.home_tree.configure(yscrollcommand=sb.set)
+        sb.pack(side='right', fill='y')
+        self.home_tree.pack(side='left', fill='both', expand=True)
+        self.home_tree.tag_configure('off', foreground=theme.DIM)
+        self.home_tree.tag_configure('clash', foreground=theme.ERROR)
+        self.home_tree.bind('<Button-1>', self.home_click)
+        self.home_tree.bind('<space>', lambda _e: self.home_toggle_selected())
+        return page
+
+    def home_play_go(self):
+        """Play, the same path as Save and play (it saves first, including a Longshot profile)."""
+        if self.mods.play_btn.instate(['disabled']):
+            return
+        self.mods.play()
+
+    def home_play_why(self):
+        if self.home_play.instate(['disabled']):
+            self.mods.why_greyed(self.mods.play_btn)
+
+    def home_click(self, event):
+        if self.home_tree.identify_region(event.x, event.y) != 'cell':
+            return
+        if self.home_tree.identify_column(event.x) != '#1':
+            return
+        row = self.home_tree.identify_row(event.y)
+        if row:
+            self.home_tree.selection_set(row)
+            self.mods.toggle(int(row))
+            return 'break'
+
+    def home_toggle_selected(self):
+        sel = self.home_tree.selection()
+        if sel:
+            self.mods.toggle(int(sel[0]))
+
+    def refresh_home(self):
+        """The banner, the three counts and the short list, from the mod list as it is now."""
+        try:
+            title, sub = self._game_lines()
+            self.banner_title.configure(text=title)
+            self.banner_sub.configure(text=sub)
+            self.foot_game.configure(text=title)
+            self.foot_ver.configure(text=sub)
+        except (tk.TclError, AttributeError):
+            return
+        mods = self.mods.mods
+        on = sum(m.on and m.loads for m in mods)
+        self.stat_labels['installed'].configure(text=str(len(mods)))
+        self.stat_labels['enabled'].configure(text=str(on))
+        self.stat_labels['conflict'].configure(text=str(self.mods.problems))
+        self.home_tree.delete(*self.home_tree.get_children())
+        notes = getattr(self.mods, 'clash_rows', ())
+        for i, m in enumerate(mods):
+            active = m.on and m.loads
+            tag = 'off' if not active else ('clash' if i in notes else '')
+            self.home_tree.insert('', 'end', iid=str(i), tags=(tag,) if tag else (),
+                                  values=('On' if active else 'Off', m.name))
+        disabled = self.mods.play_btn.instate(['disabled'])
+        self.home_play.configure(state='disabled' if disabled else 'normal',
+                                 style='TButton' if disabled else 'Gold.TButton')
+        why = ''
+        if disabled and getattr(self.mods, 'build_why', None):
+            why = 'The game needs building first. Open My Mods and press Build game. Play stays here for after that.'
+        elif disabled and nxsave.blocking_game():
+            why = 'The game is running. Close it before Play, or tick Save while the game runs on My Mods.'
+        self.home_why.configure(text=why)
+
+    def show(self, name):
+        if name not in getattr(self, 'pages', {}):
+            return
+        self.page = name
+        self.pages[name].tkraise()
+        if name in ('home', 'mods'):
+            self.mods.fill()
+        elif name == 'banana':
+            self.banana.on_show()
+        self.paint_nav()
+        self.apply_window_title()
+
+    def paint_nav(self):
+        if not self.nav_buttons:
+            return
+        s = ttk.Style(self.root)
+        side = theme.sidebar_color()
+        try:
+            updates = self.book.tab(self.updates, 'text')
+        except (tk.TclError, AttributeError):
+            updates = ''
+        self.nav_mark['settings'] = 'new' in updates.lower()
+        for key, label, color_name in NAV:
+            style = f'Nav_{key}.TButton'
+            color = theme.TAB_COLORS.get(color_name, theme.GOLD)
+            on = self.page == key
+            bg = theme.mix(side, color, 0.32) if on else side
+            fg = color if on else theme.SOFT
+            s.configure(style, background=bg, foreground=fg, bordercolor=color if on else side,
+                        lightcolor=bg, darkcolor=bg, padding=(12, 8), anchor='w', font=theme.FONT,
+                        focusthickness=0)
+            s.map(style, background=[('pressed', bg), ('active', theme.HOVER)],
+                  foreground=[('disabled', theme.DIM), ('pressed', fg), ('active', theme.TEXT)],
+                  bordercolor=[('active', color), ('focus', color)])
+            text = ('* ' if self.nav_mark.get(key) and key != 'settings' else '') + label
+            if key == 'settings' and self.nav_mark.get('settings'):
+                text = label + '  ·  new'
+            self.nav_buttons[key].configure(style=style, text=text)
+
+    def restyle_shell(self):
+        """New colours (the Look page) on the sidebar, Home and GameBanana."""
+        try:
+            self.sidebar_edge.configure(background=theme.GOLD)
+            self.banner_edge.configure(background=theme.GOLD)
+            self.home_tree.tag_configure('off', foreground=theme.DIM)
+            self.home_tree.tag_configure('clash', foreground=theme.ERROR)
+        except (tk.TclError, AttributeError):
+            pass
+        self.paint_nav()
+        if getattr(self, 'banana', None) is not None:
+            self.banana.restyle()
+        if getattr(self, 'mods', None) is not None:
+            self.mods.restyle()
+
+    def apply_window_title(self):
+        if self.page in ('home', 'mods'):
+            text = self.titles.get('mods', 'Mod loader')
+        elif self.page == 'saves':
+            text = self.titles.get('saves', 'Save editor')
+        elif self.page == 'banana':
+            text = 'GameBanana'
+        elif self.page == 'settings':
+            try:
+                text = self.book.tab(self.book.select(), 'text')
+            except tk.TclError:
+                text = 'Settings'
+        else:
+            text = self.page
+        dirty = text.startswith('* ')
+        shown = text[2:] if dirty else text
+        self.root.title(f'* {BASE_TITLE} - {shown}' if dirty else f'{BASE_TITLE} - {shown}')
+
+    def on_settings_tab(self):
+        if self.page == 'settings':
+            self.apply_window_title()
 
     # -- the Folders tab: where the mods and the saves are, when not the usual places
     def make_folders_tab(self):
@@ -373,9 +649,10 @@ class Toolbox:
         else:
             self.update_status['text'] = f"You have the newest version ({nxsave.VERSION})."
         self.update_btn['state'] = 'normal' if newer and not updater.can_update() else 'disabled'
+        self.paint_nav()
 
     def dropped(self, paths):
-        self.book.select(self.mods)
+        self.show('mods')
         self.root.update_idletasks()
         self.mods.add_paths(paths)
 
@@ -448,7 +725,8 @@ class Toolbox:
 
         tabs = ttk.LabelFrame(tab, text='Tab colours', padding=(12, 8))
         tabs.pack(fill='x', pady=(12, 0))
-        groups = (('Toolbox', ('Mods', 'Save editor', 'Folders', 'Look', 'Updates')),
+        groups = (('Pages', ('Home', 'My Mods', 'GameBanana', 'Save editor', 'Settings')),
+                  ('Settings', ('Folders', 'Look', 'Updates')),
                   ('Save editor', ('Stats', 'Inventory', 'Progress', 'All entries')))
         for c, (title, names) in enumerate(groups):
             ttk.Label(tabs, text=title, foreground=theme.MUTED).grid(row=0, column=c * 5, sticky='w', pady=(0, 4))
@@ -987,32 +1265,21 @@ class Toolbox:
         self.folders_status['text'] = (f'Saved. Mods tab: {len(self.mods.mods)} mods. Save editor: '
                                        f'{self.saves.save_file.path if self.saves.save_file else "no save found"}')
 
-    def current(self):
-        sel = self.book.select()
-        return ('mods' if sel == str(self.mods) else 'saves' if sel == str(self.saves) else
-                'look' if sel == str(getattr(self, 'look', None)) else
-                'updates' if sel == str(getattr(self, 'updates', None)) else 'folders')
-
     def set_title(self, which, text):
-        """Each tab says what it would call its window; the window shows the one in front, and a * on a tab's name
-        while it has changes not saved."""
+        """Each page says what it would call its window; the window shows the one in front. A * is My Mods or the
+        save editor while it has changes not saved."""
         self.titles[which] = text
-        tab = getattr(self, which, None)          # (None while that tab is still being made: it reports early)
-        if tab is None or str(tab) not in self.book.tabs():
+        if which in ('mods', 'saves'):
+            self.nav_mark[which] = text.startswith('* ')
+        if not getattr(self, 'nav_buttons', None):
             return
-        self.book.tab(tab, text=('* ' if text.startswith('* ') else '') + ('Mods' if which == 'mods' else 'Save editor'))
-        if which == self.current():
-            self.root.title(f'{BASE_TITLE} - {text.lstrip("* ")}' if not text.startswith('* ')
-                            else f'* {BASE_TITLE} - {text[2:]}')
+        self.paint_nav()
+        if (which == 'mods' and self.page in ('home', 'mods')) or (which == 'saves' and self.page == 'saves'):
+            self.apply_window_title()
 
     def on_tab(self):
-        which = self.current()
-        if which == 'mods':
-            self.mods.fill()          # (the game may have been started or closed since)
-        if which in ('folders', 'look', 'updates'):
-            self.root.title(f'{BASE_TITLE} - {which.title()}')
-            return
-        self.set_title(which, self.titles.get(which, ''))
+        """Kept so anything still calling it lands on the page the window is showing."""
+        self.show(self.page)
 
     def after_play(self):
         """The game is starting: the toolbox stays open, unless the Look tab says to close it (and the save editor has
@@ -1086,16 +1353,29 @@ def main():
             f'the save editor will not work yet.\n\n{nxsave.NEED_ZSTD}\n\nThen open the toolbox again.', parent=root))
     if '--selftest' not in sys.argv and nxsave.load_settings().get('check_updates', True) is True:
         root.after(1500, lambda: box.check_updates(quiet=True))    # (quiet: no message when offline)
-    if '--selftest' in sys.argv:      # open both tabs, switch between them, close: nothing is written
+    if '--selftest' in sys.argv:      # open every page, switch the Settings tabs, close: nothing is written
+        seen = []
+
+        def visit(name):
+            box.show(name)
+            seen.append(name)
+
         def done():
-            print('tabs:', [box.book.tab(t, 'text') for t in box.book.tabs()], '| title:', root.title(),
-                  '| mods listed:', len(box.mods.mods), '| save file:', box.saves.save_file.path if box.saves.save_file else None)
+            print('pages:', seen, '| showing:', box.page, '| title:', root.title(),
+                  '| settings:', [box.book.tab(t, 'text') for t in box.book.tabs()],
+                  '| mods listed:', len(box.mods.mods),
+                  '| save file:', box.saves.save_file.path if box.saves.save_file else None)
             root.destroy()
         root.report_callback_exception = lambda *a: (print('ERROR', a[1]), root.destroy())
-        root.after(300, lambda: box.book.select(box.saves))
-        root.after(900, lambda: box.book.select(box.folders))
-        root.after(1200, lambda: box.book.select(box.mods))
-        root.after(1800, done)
+        root.after(200, lambda: visit('saves'))
+        root.after(400, lambda: visit('settings'))
+        root.after(600, lambda: box.book.select(box.folders))
+        root.after(800, lambda: box.book.select(box.look))
+        root.after(1000, lambda: box.book.select(box.updates))
+        root.after(1200, lambda: visit('banana'))
+        root.after(1400, lambda: visit('home'))
+        root.after(1600, lambda: visit('mods'))
+        root.after(1900, done)
     root.mainloop()
 
 

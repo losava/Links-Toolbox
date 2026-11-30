@@ -94,7 +94,7 @@ LINUX (the "Link Toolbox (Linux).tar.gz" download):
 
 Longshot is another PC port of the same game, by MagicBeanDev
 (https://git.magicbean.dev/MagicBeanDev/Longshot). It loads mods by the same
-rules as Triforce, and its saves look the same, so the Mods tab, the included
+rules as Triforce, and its saves look the same, so My Mods, the included
 mods and the save editor work with it too.
 
 SEVERAL BUILDS (any app: Triforce, Longshot, NX2navi...): some apps put every
@@ -144,37 +144,49 @@ The "mods" folder in this zip has six mods:
 
 Biggoron One-Handed and Young Link Two-Handed Swords both change the
 Biggoron Sword's file, so only one can be on. One-Handed comes on: for two
-hands, switch it off and Two-Handed on in the Mods tab, then press Save.
+hands, switch it off and Two-Handed on on My Mods, then press Save.
 
 To install them:
-  1. Open the toolbox, go to the Mods tab, click "Add mods..." and answer Yes.
+  1. Open the toolbox, go to My Mods, click "Add mods..." and answer Yes.
   2. Press Save. (That also builds the "~Size Table" for YOUR game, and
      merges a .pack.zs that more than one mod changes into "~Merged Packs".)
   3. Start the game (or press Save and play).
 
 They need the same game version they were made for: The Legend of Zelda:
 Ocarina of Time v131072, built with Longshot. On another version
-they may crash or not work. Turn them off in the Mods tab at any time.
+they may crash or not work. Turn them off on My Mods at any time.
 Tip: give young Link the Master Sword or Biggoron Sword in the save editor's
 Inventory tab to try them.
 
 
 -------------------------------------------------------------------------------
- THE TABS
+ THE PAGES
 -------------------------------------------------------------------------------
 
- MODS
+ The sidebar is Home, My Mods, GameBanana, Save editor and Settings.
+ Settings holds Folders, Look and Updates.
+
+ HOME
+   The game and its version, a Play button, and three counts (installed,
+   turned on, with conflicts). Click On in the short list to turn a mod on
+   or off. Play saves your mods and starts the game, the same way Save and
+   play does. If the game needs building first, Play stays grey and says so.
+
+ MY MODS
    Game (at the top): whose mods you see - each game's "mods" folder
    (Triforce and NX2navi share one, Longshot has its own), or one kept from
-   the Folders tab. Save and play starts that game.
-   Lists every mod in that "mods" folder.
-     - Tick a mod (or press Space) to turn it on or off.
+   Settings > Folders. Save and play starts that game.
+   Lists every mod in that "mods" folder. The pane on the right shows the
+   one you pick: its folder, how many game files it has, and any clash.
+     - Click On (or press Space) to turn it on or off. All on / All off do
+       the whole list. Press Save to keep it.
      - Up / Down sets the order. When two mods replace the same file, the
        LOWER one in the list wins. Clashes are shown in red.
      - Save writes your choice. Save and play writes it and starts the game.
      - Add mods... copies mods in: the ones that came with the toolbox, a
        folder you pick (a mod is a folder with a "romfs" folder inside), or
-       a .zip (from HookyCreator or a download).
+       a .zip (from HookyCreator or a download). Import folder... is the
+       folder choice on its own.
      - A mod with an exefs part (Switch code: .ips/.pchtxt patches or a
        subsdk plugin) can't run on the PC ports. The toolbox says so and
        offers to add only its romfs part, or to skip it. .rar and .7z work
@@ -187,7 +199,7 @@ Inventory tab to try them.
        first one; about 60 GB free while it runs). The window adds them
        (from their .zip), removes them, and puts them back after a Longshot
        update. It checks every place the mod connects to first: if Longshot
-       moved one, nothing is changed. Until you build, the Mods tab shows a
+       moved one, nothing is changed. Until you build, My Mods shows a
        red line as a reminder.
      - Triforce needs one shared "size table" for mods that make game files
        bigger. The toolbox builds it for you (the "~Size Table" folder) every
@@ -199,8 +211,19 @@ Inventory tab to try them.
        after your mods and before "~Size Table", and it is removed when
        nothing needs merging.
    Close the game first: mods can't be switched while it is running, unless you
-   tick "Save while the game runs" (Mods and Save editor tabs). The game then
+   tick "Save while the game runs" (My Mods and the save editor). The game then
    uses changed mods from its next start, and may write over an edited save.
+
+ GAMEBANANA
+   Discover mods lists Ocarina of Time mods from gamebanana.com/games/26242.
+   Newest, Most liked, Most downloaded and Most viewed, plus a search box.
+   Each card shows a picture, the author, likes, downloads and views.
+   View mod shows the files. Install downloads one into the toolbox (it asks
+   first): GameBanana's virus scan, an MD5 check, then the same import as
+   Add mods. A script pack is not copied in as a mod. Mod page opens the
+   site. From a link pastes a mod's page (https://gamebanana.com/mods/...)
+   and runs those same steps. A mod with a content rating is marked, not
+   hidden. Pictures are saved in a small cache on your PC.
 
  SAVE EDITOR
    Pick the Game at the top (Triforce, NX2navi or Longshot: each keeps its
@@ -244,24 +267,24 @@ Inventory tab to try them.
 
    Every list can be sorted: click a column heading, click again to reverse.
    Edited values show in red until you save. "Save and play" saves your edits
-   and starts the game (with the mods as set in the Mods tab).
+   and starts the game (with the mods as set on My Mods).
    "Save to..." writes the slot (with your edits) to every save location the
    toolbox finds - Triforce, NX2navi, Longshot, all ticked - and into the
    slot you pick. What was in those slots is copied to the backups first.
 
- FOLDERS
+ FOLDERS  (Settings)
    Games found: every game the toolbox finds, by app (Triforce, Longshot,
    NX2navi). Pick one and press Apply to play that one: the toolbox opens
    again with its program for Save and play, its mods and its saves.
    Or use a different game folder, mods folder or saves folder. Leave a box
    empty to use the default. Folders you fill in by hand are kept as choices
-   (in Games found and in the Mods and Save editor Game lists) while "Keep"
+   (in Games found and in the My Mods and Save editor Game lists) while "Keep"
    is ticked. The "Kept choices" list shows them all: "Forget" removes one. (Triforce and Longshot only load mods from the
    "mods" folder in the game folder.)
 
- LOOK
+ LOOK  (Settings)
    Choose a theme (Dark green, Dark grey, Dark blue, Midnight purple, Light),
-   an accent colour, and a colour for every tab. Changes show at once and
+   an accent colour, and a colour for every page. Changes show at once and
    are remembered.
    Icon: Link's Tool Box, a Triforce, or a square of any save slot's picture
    (the slider picks which part). "Use this icon" puts it on the window and
@@ -296,13 +319,13 @@ Inventory tab to try them.
    open the toolbox again, make the edit, press Save, then start the game.
 
  A mod doesn't show up in the game.
-   Check it is ticked in the Mods tab and that you pressed Save. Mods must be
+   Check it is turned on in My Mods and that you pressed Save. Mods must be
    inside the "mods" folder in the game folder, each in its own folder with
    a "romfs" folder inside. Cheat (.txt) and code mods are not supported by
    Triforce. The Notes column says when a mod isn't a RomFS mod.
 
  The game won't start after turning on a mod.
-   Turn mods off one by one in the Mods tab (press Save each time) to find
+   Turn mods off one by one on My Mods (press Save each time) to find
    the one causing it.
 
  Can I move the toolbox folder?
@@ -319,7 +342,8 @@ Inventory tab to try them.
   README.txt           this file
   app\                 the toolbox itself
      toolbox.pyw         the main window
-     mod_loader.pyw      Mods tab (also opens on its own)
+     mod_loader.pyw      My Mods (also opens on its own)
+    gamebanana_ui.py    the GameBanana page
      save_editor.pyw     Save editor tab (also opens on its own)
      nxsave.py           reads and writes the save files
      oot_catalog.py      the item list and where each value is kept
@@ -334,7 +358,7 @@ Inventory tab to try them.
      dragdrop.py         mods dragged onto the window (Windows)
      builds.py           several builds: mods to new builds, shared folder
      icon.ico, icon.png  the icon in use
-  mods\                the five mods above (install with Mods tab > Add mods...)
+  mods\                the five mods above (install with My Mods > Add mods...)
   python\              the Python the toolbox runs with (no install needed)
 
   Made by the toolbox: app\backups (save backups), app\names-cache-*.json

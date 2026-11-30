@@ -1,0 +1,748 @@
+"""Browse Ocarina of Time mods on GameBanana and install one through the mod loader.
+
+Game id 26242 (https://gamebanana.com/games/26242). The list, the search and the pictures come from
+GameBanana's public API. Installing uses mod_loader.gamebanana_mod, gamebanana_files and
+gamebanana_download (the MD5 check and the virus-scan result), then the same import as a dropped file.
+
+List pictures are JPEG or WebP. Tk shows PNG and GIF only, so they are decoded with Pillow when it is
+there, else jpeg_win for a plain JPEG, and kept in a small cache under the toolbox folder. Nothing is
+fetched on the window's own thread.
+"""
+import hashlib
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from tkinter import ttk
+
+import theme
+
+GAME_ID = 26242
+GAME_PAGE = 'https://gamebanana.com/games/26242'
+INDEX = 'https://gamebanana.com/apiv11/Mod/Index'
+SEARCH = 'https://gamebanana.com/apiv11/Util/Search/Results'
+# Index records leave out the download count. One Core call returns it for the whole page.
+COUNTS = 'https://api.gamebanana.com/Core/Item/Data'
+PER_PAGE = 12
+FEATURED_PAGE = 8
+SORTS = (
+    ('newest', 'Newest', 'Generic_Newest'),
+    ('liked', 'Most liked', 'Generic_MostLiked'),
+    ('downloaded', 'Most downloaded', 'Generic_MostDownloaded'),
+    ('viewed', 'Most viewed', 'Generic_MostViewed'),
+)
+CACHE_FILES = 300
+CACHE_BYTES = 64 * 1024 * 1024
+CACHE_AGE = 30 * 24 * 3600
+
+
+def fetch_bytes(url):
+    """The bytes at url, as Link's Tool Box. Raises OSError when the site cannot be reached."""
+    req = urllib.request.Request(url, headers={'User-Agent': "Link's Tool Box"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
+def read_json(raw):
+    if isinstance(raw, bytes):
+        raw = raw.decode('utf-8-sig')
+    return json.loads(raw)
+
+
+def index_url(sort, page, per_page=PER_PAGE, featured=False):
+    """The mod list for this game, one sort and one page. featured: only mods GameBanana has featured."""
+    q = [('_aFilters[Generic_Game]', str(GAME_ID)), ('_sSort', sort),
+         ('_nPage', str(page)), ('_nPerpage', str(per_page))]
+    if featured:
+        q.append(('_aFilters[Generic_WasFeatured]', 'true'))
+    return INDEX + '?' + urllib.parse.urlencode(q)
+
+
+def search_url(text, page, per_page=PER_PAGE):
+    """Search mods of this game. The parameter is _sSearchString (the other spelling is not a search)."""
+    q = [('_sModelName', 'Mod'), ('_sSearchString', text), ('_idGameRow', str(GAME_ID)),
+         ('_nPage', str(page)), ('_nPerpage', str(per_page))]
+    return SEARCH + '?' + urllib.parse.urlencode(q)
+
+
+def counts_url(ids):
+    """One call for the download count of each mod id, in the same order."""
+    q = []
+    for i in ids:
+        q += [('itemtype[]', 'Mod'), ('itemid[]', str(i)), ('fields[]', 'downloads')]
+    return COUNTS + '?' + urllib.parse.urlencode(q) + '&format=json'
+
+
+def thumb_url(rec):
+    """The small preview picture, or '' when the mod has none."""
+    images = ((rec.get('_aPreviewMedia') or {}).get('_aImages') or [])
+    for img in images:
+        if not isinstance(img, dict):
+            continue
+        base = (img.get('_sBaseUrl') or '').rstrip('/')
+        name = img.get('_sFile220') or img.get('_sFile100') or img.get('_sFile')
+        if base and name:
+            return base + '/' + str(name).lstrip('/')
+    return ''
+
+
+def _count(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def parse_record(rec):
+    """One list row as the card shows it, or None when it is not a mod. Downloads stay None when the list
+    left them out: a later call fills them in. Never a made-up number."""
+    if not isinstance(rec, dict) or not rec.get('_idRow'):
+        return None
+    author = rec.get('_aSubmitter') if isinstance(rec.get('_aSubmitter'), dict) else {}
+    mid = rec['_idRow']
+    return {
+        'id': mid,
+        'name': rec.get('_sName') or 'Mod',
+        'author': author.get('_sName') or 'Unknown',
+        'url': rec.get('_sProfileUrl') or f'https://gamebanana.com/mods/{mid}',
+        'version': rec.get('_sVersion') or '',
+        'likes': _count(rec.get('_nLikeCount')),
+        'views': _count(rec.get('_nViewCount')),
+        'downloads': _count(rec.get('_nDownloadCount')),
+        'featured': bool(rec.get('_bWasFeatured')),
+        'rated': bool(rec.get('_bHasContentRatings')),
+        'thumb': thumb_url(rec),
+    }
+
+
+def parse_page(doc):
+    """{'records', 'count', 'per_page', 'complete'} from an Index or Search reply."""
+    if not isinstance(doc, dict) or not isinstance(doc.get('_aRecords'), list):
+        raise ValueError('GameBanana sent something that is not a mod list.')
+    meta = doc.get('_aMetadata') if isinstance(doc.get('_aMetadata'), dict) else {}
+    records = [c for c in (parse_record(r) for r in doc['_aRecords']) if c]
+    try:
+        count = int(meta.get('_nRecordCount') or 0)
+    except (TypeError, ValueError):
+        count = 0
+    try:
+        per = int(meta.get('_nPerpage') or 0)
+    except (TypeError, ValueError):
+        per = 0
+    return {'records': records, 'count': count, 'per_page': per, 'complete': bool(meta.get('_bIsComplete'))}
+
+
+def page_count(count, per_page):
+    if count <= 0 or per_page <= 0:
+        return 1
+    return (count + per_page - 1) // per_page
+
+
+def list_mods(sort, page, per_page=PER_PAGE, fetch=None, featured=False):
+    fetch = fetch or fetch_bytes
+    return parse_page(read_json(fetch(index_url(sort, page, per_page, featured=featured))))
+
+
+def search_mods(text, page, per_page=PER_PAGE, fetch=None):
+    fetch = fetch or fetch_bytes
+    return parse_page(read_json(fetch(search_url(text, page, per_page))))
+
+
+def featured_mods(per_page=FEATURED_PAGE, fetch=None):
+    return list_mods('Generic_Newest', 1, per_page, fetch=fetch, featured=True)
+
+
+def parse_counts(doc, ids):
+    """{id: download count or None} from the Core reply (a list of one-number lists, in the same order)."""
+    out = {i: None for i in ids}
+    rows = doc if isinstance(doc, list) else []
+    for i, row in zip(ids, rows):
+        n = row[0] if isinstance(row, list) and row else row
+        if isinstance(n, int) and not isinstance(n, bool):
+            out[i] = n
+    return out
+
+
+def download_counts(ids, fetch=None):
+    """The download count of each id. Missing or failed stays None (shown as a dash, not a guess)."""
+    if not ids:
+        return {}
+    fetch = fetch or fetch_bytes
+    try:
+        doc = read_json(fetch(counts_url(ids)))
+    except (OSError, ValueError):
+        return {i: None for i in ids}
+    return parse_counts(doc, ids)
+
+
+def image_to_png(data, max_edge=440):
+    """JPEG, WebP, GIF or PNG bytes as a PNG Tk can show, shrunk to max_edge. None when nothing here can decode it."""
+    if not data:
+        return None
+    png = _pillow_png(data, max_edge)
+    if png:
+        return png
+    if data[:2] == b'\xff\xd8':
+        try:
+            import jpeg_win
+            return jpeg_win.jpeg_to_png(data)
+        except Exception:
+            return None
+    return None
+
+
+def _pillow_png(data, max_edge):
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        im.load()
+        if im.mode not in ('RGB', 'RGBA'):
+            im = im.convert('RGBA')
+        im.thumbnail((max_edge, max_edge))
+        out = io.BytesIO()
+        im.save(out, 'PNG')
+        return out.getvalue()
+    except Exception:
+        return None
+
+
+def cache_dir():
+    """Pictures already fetched. Not part of the download: the folder is made when the first picture is saved."""
+    import nxsave
+    return nxsave.HERE / 'cache' / 'gamebanana'
+
+
+def cache_path(folder, url):
+    name = hashlib.sha256(url.encode('utf-8')).hexdigest()[:32] + '.png'
+    return Path(folder) / name
+
+
+def prune_cache(folder, max_files=CACHE_FILES, max_bytes=CACHE_BYTES, max_age=CACHE_AGE, now=None):
+    """Drops the oldest pictures once the cache is too big or too old. The folder itself stays."""
+    folder = Path(folder)
+    now = time.time() if now is None else now
+    files = sorted((p for p in folder.glob('*.png') if p.is_file()), key=lambda p: p.stat().st_mtime)
+    keep = []
+    for p in files:
+        try:
+            old = now - p.stat().st_mtime > max_age
+        except OSError:
+            continue
+        if old:
+            p.unlink(missing_ok=True)
+        else:
+            keep.append(p)
+    total = 0
+    sized = []
+    for p in keep:
+        try:
+            n = p.stat().st_size
+        except OSError:
+            continue
+        sized.append((p, n))
+        total += n
+    while sized and (len(sized) > max_files or total > max_bytes):
+        p, n = sized.pop(0)
+        total -= n
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def cached_png(url, fetch, folder):
+    """PNG bytes for url, from folder when already saved, else fetched and decoded. None when it cannot be shown.
+    A failure is not saved, so a later try can still work."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = cache_path(folder, url)
+    try:
+        if path.is_file() and path.stat().st_size > 32:
+            return path.read_bytes()
+    except OSError:
+        pass
+    raw = fetch(url)
+    if isinstance(raw, str):
+        raw = raw.encode('utf-8')
+    png = image_to_png(raw)
+    if not png:
+        return None
+    tmp = path.with_suffix('.part')
+    tmp.write_bytes(png)
+    tmp.replace(path)
+    try:
+        prune_cache(folder)
+    except OSError:
+        pass
+    return png
+
+
+def stat_line(card):
+    """Likes, downloads and views. A dash where the list did not say."""
+    def bit(label, n):
+        return f'{label} {n:,}' if isinstance(n, int) else f'{label} -'
+    return ' · '.join((bit('Likes', card.get('likes')), bit('Downloads', card.get('downloads')),
+                       bit('Views', card.get('views'))))
+
+
+def _loader_module():
+    """mod_loader (a .pyw, already loaded by the toolbox)."""
+    if 'mod_loader' in sys.modules:
+        return sys.modules['mod_loader']
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mod_loader.pyw')
+    spec = importlib.util.spec_from_file_location('mod_loader', path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules['mod_loader'] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class Browser(ttk.Frame):
+    """The GameBanana page: search, the four lists, pictures, and installing into the toolbox."""
+
+    def __init__(self, master, loader):
+        super().__init__(master)
+        self.loader = loader          # the mod loader (My Mods): install goes through it
+        self.fetch = fetch_bytes
+        self.sort = SORTS[0][2]
+        self.page_no = 1
+        self.query = ''
+        self.count = 0
+        self.per_page = PER_PAGE
+        self._gen = 0
+        self._loaded = False
+        self._featured = []
+        self._featured_i = 0
+        self._stat_labels = {}
+        self._jobs = queue.Queue()
+        self._thumbs = queue.Queue()
+        self._thumb_thread = None
+
+        head = ttk.Frame(self, padding=(16, 14, 16, 0))
+        head.pack(fill='x')
+        ttk.Label(head, text='Discover mods', font=(theme.FAMILY, 16, 'bold'), foreground=theme.GOLD).pack(
+            side='left')
+        ttk.Button(head, text='Open GameBanana', command=lambda: self.open_url(GAME_PAGE)).pack(side='right')
+
+        paste = ttk.Frame(self, padding=(16, 10, 16, 0))
+        paste.pack(fill='x')
+        ttk.Label(paste, text='From a link').pack(side='left')
+        self.paste_var = tk.StringVar()
+        entry = ttk.Entry(paste, textvariable=self.paste_var)
+        entry.pack(side='left', fill='x', expand=True, padx=8)
+        entry.bind('<Return>', lambda _e: self.add_pasted())
+        ttk.Button(paste, text='Add', style='Gold.TButton', command=self.add_pasted).pack(side='left')
+        ttk.Label(self, text='Paste a mod\'s GameBanana page. The file is checked, then added like any other mod.',
+                  foreground=theme.MUTED).pack(anchor='w', padx=16, pady=(4, 0))
+
+        find = ttk.Frame(self, padding=(16, 10, 16, 0))
+        find.pack(fill='x')
+        self.search_var = tk.StringVar()
+        search = ttk.Entry(find, textvariable=self.search_var)
+        search.pack(side='left', fill='x', expand=True)
+        search.bind('<Return>', lambda _e: self.run_search())
+        ttk.Button(find, text='Search', command=self.run_search).pack(side='left', padx=(8, 0))
+        ttk.Button(find, text='Clear', command=self.clear_search).pack(side='left', padx=(6, 0))
+
+        sorts = ttk.Frame(self, padding=(16, 10, 16, 0))
+        sorts.pack(fill='x')
+        self.sort_buttons = {}
+        for key, label, sort in SORTS:
+            btn = ttk.Button(sorts, text=label, command=lambda s=sort: self.pick_sort(s))
+            btn.pack(side='left', padx=(0, 6))
+            self.sort_buttons[sort] = btn
+        self._paint_sort()
+
+        self.status = ttk.Label(self, text='Open this page to load mods.', foreground=theme.MUTED, padding=(16, 8))
+        self.status.pack(anchor='w')
+
+        wrap = ttk.Frame(self, padding=(10, 0, 10, 0))
+        wrap.pack(fill='both', expand=True)
+        self.canvas = tk.Canvas(wrap, highlightthickness=0, background=theme.BG, borderwidth=0)
+        sb = ttk.Scrollbar(wrap, command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=sb.set)
+        sb.pack(side='right', fill='y')
+        self.canvas.pack(side='left', fill='both', expand=True)
+        self.body = ttk.Frame(self.canvas)
+        self._window = self.canvas.create_window((0, 0), window=self.body, anchor='nw')
+        self.body.bind('<Configure>', lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox('all')))
+        self.canvas.bind('<Configure>', lambda e: self.canvas.itemconfigure(self._window, width=e.width))
+        self.canvas.bind('<Button-4>', lambda _e: self.canvas.yview_scroll(-3, 'units'))
+        self.canvas.bind('<Button-5>', lambda _e: self.canvas.yview_scroll(3, 'units'))
+        self.canvas.bind('<MouseWheel>', self._wheel)
+
+        self.featured_box = ttk.Frame(self.body, padding=(6, 4, 6, 0))
+        self.cards = ttk.Frame(self.body, padding=(6, 4))
+        self.cards.pack(fill='both', expand=True)
+        for col in range(3):
+            self.cards.columnconfigure(col, weight=1)
+
+        pager = ttk.Frame(self, padding=(16, 8))
+        pager.pack(fill='x')
+        self.prev_btn = ttk.Button(pager, text='Previous', command=lambda: self.turn(-1))
+        self.prev_btn.pack(side='left')
+        self.page_label = ttk.Label(pager, text='Page 1', foreground=theme.SOFT)
+        self.page_label.pack(side='left', padx=12)
+        self.next_btn = ttk.Button(pager, text='Next', command=lambda: self.turn(1))
+        self.next_btn.pack(side='left')
+        self._set_pager()
+        self.after(80, self._poll)
+
+    def on_show(self):
+        """The first time this page is in front: load the list. The self-test only opens the page."""
+        if self._loaded or '--selftest' in sys.argv:
+            return
+        self._loaded = True
+        self.load()
+        self._load_featured()
+
+    def restyle(self):
+        try:
+            self.canvas.configure(background=theme.BG)
+            self._paint_sort()
+        except tk.TclError:
+            pass
+
+    def open_url(self, url):
+        import webbrowser
+        webbrowser.open(url)
+
+    def add_pasted(self):
+        url = self.paste_var.get().strip()
+        if not url:
+            self.status['text'] = 'Paste a GameBanana mod link first.'
+            return
+        self.loader.from_link(url)
+
+    def run_search(self):
+        self.query = self.search_var.get().strip()
+        self.page_no = 1
+        self._paint_sort()
+        self.load()
+
+    def clear_search(self):
+        self.search_var.set('')
+        self.query = ''
+        self.page_no = 1
+        self._paint_sort()
+        self.load()
+
+    def pick_sort(self, sort):
+        self.sort = sort
+        self.query = ''
+        self.search_var.set('')
+        self.page_no = 1
+        self._paint_sort()
+        self.load()
+
+    def turn(self, step):
+        nxt = self.page_no + step
+        if nxt < 1:
+            return
+        pages = page_count(self.count, self.per_page or PER_PAGE)
+        if self.count and nxt > pages:
+            return
+        self.page_no = nxt
+        self.load()
+
+    def load(self):
+        self._gen += 1
+        gen = self._gen
+        self.status['text'] = 'Loading mods from GameBanana...'
+        query, sort, page = self.query, self.sort, self.page_no
+
+        def work():
+            if query:
+                return search_mods(query, page, fetch=self.fetch)
+            return list_mods(sort, page, fetch=self.fetch)
+
+        def done(result, err):
+            if gen != self._gen:
+                return
+            if err:
+                self.status['text'] = f'GameBanana could not be reached. {err}'
+                self._clear_cards()
+                self._set_pager()
+                return
+            self.count = result['count']
+            self.per_page = result['per_page'] or PER_PAGE
+            self._show_cards(result['records'], gen)
+            if query:
+                what = f'Search: {query}'
+            else:
+                what = next(label for _k, label, s in SORTS if s == sort)
+            n = len(result['records'])
+            self.status['text'] = f'{what}. {n} on this page.' if n else f'{what}. No mods on this page.'
+            self._set_pager()
+            self._load_counts([c['id'] for c in result['records'] if c['downloads'] is None], gen)
+        self._run(work, done)
+
+    def _load_featured(self):
+        def work():
+            return featured_mods(fetch=self.fetch)
+
+        def done(result, err):
+            self._featured = [] if err else result['records']
+            self._featured_i = 0
+            self._show_featured()
+        self._run(work, done)
+
+    def _load_counts(self, ids, gen):
+        if not ids:
+            return
+
+        def work():
+            return download_counts(ids, fetch=self.fetch)
+
+        def done(result, err):
+            if gen != self._gen or err or not result:
+                return
+            featured = getattr(self, '_featured_stats', None)
+            for mid, n in result.items():
+                lab = self._stat_labels.get(mid)
+                if lab is None and featured is not None and getattr(featured, '_card', {}).get('id') == mid:
+                    lab = featured
+                if lab is None or n is None:
+                    continue
+                card = getattr(lab, '_card', None)
+                if not card:
+                    continue
+                card['downloads'] = n
+                try:
+                    lab.configure(text=stat_line(card))
+                except tk.TclError:
+                    pass
+        self._run(work, done)
+
+    def _show_cards(self, records, gen):
+        self._clear_cards()
+        self._stat_labels = {}
+        if not records:
+            ttk.Label(self.cards, text='No mods on this page.', foreground=theme.MUTED).grid(
+                row=0, column=0, sticky='w', padx=8, pady=12)
+            return
+        for i, card in enumerate(records):
+            self._add_card(self.cards, card, i // 3, i % 3, gen)
+
+    def _clear_cards(self):
+        for w in self.cards.winfo_children():
+            w.destroy()
+
+    def _add_card(self, parent, card, row, col, gen):
+        box = ttk.Frame(parent, style='Card.TFrame', padding=8)
+        box.grid(row=row, column=col, sticky='nsew', padx=6, pady=6)
+        thumb = ttk.Label(box, text='No picture', style='CardMuted.TLabel', anchor='center')
+        thumb.pack(fill='x', ipady=28)
+        if card['thumb']:
+            self._want_thumb(card['thumb'], thumb, gen)
+        ttk.Label(box, text=card['name'], style='CardTitle.TLabel', wraplength=220, justify='left').pack(
+            anchor='w', pady=(8, 0))
+        ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        if card['version']:
+            ttk.Label(box, text=card['version'], style='CardMuted.TLabel').pack(anchor='w')
+        stats = ttk.Label(box, text=stat_line(card), style='CardMuted.TLabel', wraplength=220, justify='left')
+        stats.pack(anchor='w', pady=(2, 0))
+        stats._card = card
+        self._stat_labels[card['id']] = stats
+        if card['rated']:
+            ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel').pack(anchor='w', pady=(2, 0))
+        rowb = ttk.Frame(box, style='Card.TFrame')
+        rowb.pack(fill='x', pady=(8, 0))
+        ttk.Button(rowb, text='View mod', style='Gold.TButton',
+                   command=lambda c=card: self.view_mod(c)).pack(side='left')
+        ttk.Button(rowb, text='Mod page', command=lambda c=card: self.open_url(c['url'])).pack(
+            side='left', padx=(6, 0))
+
+    def _show_featured(self):
+        for w in self.featured_box.winfo_children():
+            w.destroy()
+        mods = self._featured
+        if not mods:
+            self.featured_box.pack_forget()
+            return
+        self.featured_box.pack(fill='x', before=self.cards)
+        i = min(self._featured_i, len(mods) - 1)
+        self._featured_i = i
+        card = mods[i]
+        ttk.Label(self.featured_box, text='Featured', font=(theme.FAMILY, 10, 'bold'),
+                  foreground=theme.GOLD).pack(anchor='w', padx=8)
+        row = ttk.Frame(self.featured_box, style='Card.TFrame', padding=8)
+        row.pack(fill='x', padx=6, pady=(4, 8))
+        thumb = ttk.Label(row, text='No picture', style='CardMuted.TLabel', anchor='center', width=28)
+        thumb.pack(side='left', padx=(0, 12))
+        if card['thumb']:
+            self._want_thumb(card['thumb'], thumb, self._gen)
+        text = ttk.Frame(row, style='Card.TFrame')
+        text.pack(side='left', fill='both', expand=True)
+        ttk.Label(text, text=card['name'], style='CardTitle.TLabel').pack(anchor='w')
+        ttk.Label(text, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        stats = ttk.Label(text, text=stat_line(card), style='CardMuted.TLabel')
+        stats.pack(anchor='w', pady=(2, 6))
+        stats._card = card
+        self._featured_stats = stats
+        if card['downloads'] is None:
+            self._load_counts([card['id']], self._gen)
+        ttk.Button(text, text='View mod', style='Gold.TButton',
+                   command=lambda c=card: self.view_mod(c)).pack(anchor='w')
+        nav = ttk.Frame(self.featured_box)
+        nav.pack(anchor='w', padx=8)
+        ttk.Button(nav, text='Previous', command=lambda: self._move_featured(-1),
+                   state='normal' if i > 0 else 'disabled').pack(side='left')
+        ttk.Label(nav, text=f'{i + 1} of {len(mods)}', foreground=theme.MUTED).pack(side='left', padx=8)
+        ttk.Button(nav, text='Next', command=lambda: self._move_featured(1),
+                   state='normal' if i < len(mods) - 1 else 'disabled').pack(side='left')
+
+    def _move_featured(self, step):
+        self._featured_i = min(max(0, self._featured_i + step), max(0, len(self._featured) - 1))
+        self._show_featured()
+
+    def view_mod(self, card):
+        """The mod's files, then Install: the same checks and import as From a link."""
+        win = tk.Toplevel(self)
+        win.title(card['name'])
+        win.transient(self.winfo_toplevel())
+        win.geometry('540x460')
+        frm = ttk.Frame(win, padding=16)
+        frm.pack(fill='both', expand=True)
+        ttk.Label(frm, text=card['name'], font=(theme.FAMILY, 13, 'bold')).pack(anchor='w')
+        ttk.Label(frm, text=f"by {card['author']}" + (f'   ·   {card["version"]}' if card['version'] else ''),
+                  foreground=theme.SOFT).pack(anchor='w')
+        ttk.Label(frm, text=stat_line(card), foreground=theme.MUTED).pack(anchor='w', pady=(2, 6))
+        if card['rated']:
+            ttk.Label(frm, text='GameBanana has given this mod a content rating.',
+                      foreground=theme.WARN).pack(anchor='w', pady=(0, 6))
+        files_box = tk.Listbox(frm, height=8, activestyle='none', exportselection=False,
+                               background=theme.PANEL, foreground=theme.TEXT, selectbackground=theme.SELECT,
+                               selectforeground=theme.TEXT, highlightthickness=0, borderwidth=0, font=theme.FONT)
+        files_box.pack(fill='both', expand=True)
+        status = ttk.Label(frm, text='Looking up the files...', foreground=theme.MUTED, wraplength=480,
+                           justify='left')
+        status.pack(anchor='w', pady=(8, 0))
+        bar = ttk.Frame(frm)
+        bar.pack(fill='x', pady=(12, 0))
+        install = ttk.Button(bar, text='Install', style='Gold.TButton', state='disabled')
+        install.pack(side='right')
+        ttk.Button(bar, text='Mod page', command=lambda: self.open_url(card['url'])).pack(side='right', padx=(0, 6))
+        ttk.Button(bar, text='Close', command=win.destroy).pack(side='left')
+        theme.center(win, self)
+
+        def work():
+            return _loader_module().gamebanana_mod(card['url'])
+
+        def done(info, err):
+            try:
+                if not win.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            if err:
+                status['text'] = str(err)
+                return
+            mod = _loader_module()
+            files = mod.gamebanana_files(info)
+            if not files:
+                status['text'] = 'This mod has no file to download.'
+                return
+            for f in files:
+                files_box.insert('end', mod.file_label(f))
+            files_box.selection_set(0)
+            status['text'] = 'Install downloads the file, checks it, and adds it on My Mods. It asks first.'
+            install['state'] = 'normal'
+
+            def go():
+                picked = files_box.curselection()
+                chosen = files[picked[0] if picked else 0]
+                win.destroy()
+                self.loader.import_gamebanana_info(info, chosen)
+            install.configure(command=go)
+        self._run(work, done)
+
+    def _set_pager(self):
+        pages = page_count(self.count, self.per_page or PER_PAGE) if self.count else 0
+        if pages:
+            self.page_label['text'] = f'Page {self.page_no} of {pages}'
+        else:
+            self.page_label['text'] = f'Page {self.page_no}'
+        self.prev_btn['state'] = 'normal' if self.page_no > 1 else 'disabled'
+        more = (self.page_no < pages) if pages else False
+        self.next_btn['state'] = 'normal' if more else 'disabled'
+
+    def _paint_sort(self):
+        for sort, btn in self.sort_buttons.items():
+            btn.configure(style='Gold.TButton' if sort == self.sort and not self.query else 'TButton')
+
+    def _wheel(self, event):
+        self.canvas.yview_scroll(-1 if event.delta > 0 else 1, 'units')
+
+    def _want_thumb(self, url, label, gen):
+        def job():
+            try:
+                png = cached_png(url, self.fetch, cache_dir())
+            except Exception:
+                png = None
+            self._jobs.put((gen, label, png))
+        if self._thumb_thread is None:
+            self._thumb_thread = threading.Thread(target=self._thumb_loop, daemon=True)
+            self._thumb_thread.start()
+        self._thumbs.put(job)
+
+    def _thumb_loop(self):
+        while True:
+            job = self._thumbs.get()
+            try:
+                job()
+            except Exception:
+                pass
+
+    def _run(self, work, done):
+        """work() on another thread; done(result, error) on the window's thread."""
+        def job():
+            try:
+                result = work()
+            except Exception as err:
+                self._jobs.put((done, None, err))
+            else:
+                self._jobs.put((done, result, None))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _poll(self):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            while True:
+                item = self._jobs.get_nowait()
+                if len(item) == 3 and callable(item[0]):
+                    done, result, err = item
+                    try:
+                        done(result, err)
+                    except tk.TclError:
+                        pass
+                else:
+                    gen, label, png = item
+                    self._apply_thumb(gen, label, png)
+        except queue.Empty:
+            pass
+        try:
+            self.after(80, self._poll)
+        except tk.TclError:
+            pass
+
+    def _apply_thumb(self, gen, label, png):
+        if not png:
+            return
+        try:
+            if not label.winfo_exists():
+                return
+            img = tk.PhotoImage(master=label, data=png, format='png')
+        except tk.TclError:
+            return
+        label.configure(image=img, text='')
+        label._photo = img          # (Tk drops a picture nothing holds)

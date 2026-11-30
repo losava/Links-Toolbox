@@ -28,7 +28,9 @@ FONT = (FAMILY, 9)
 
 
 # each tab's own colour
-DEFAULT_TABS = {'Mods': '#7ccf8a', 'Save editor': '#e4c783', 'Folders': '#7fb3f5', 'Look': '#f58fc8',
+# 'Mods' is the old name of My Mods: a saved colour for it still applies (see load)
+DEFAULT_TABS = {'Home': '#7ccf8a', 'My Mods': '#7ccf8a', 'Mods': '#7ccf8a', 'GameBanana': '#e6c35c',
+                'Save editor': '#e4c783', 'Settings': '#7fb3f5', 'Folders': '#7fb3f5', 'Look': '#f58fc8',
                 'Updates': '#c9e26b',
                 'Stats': '#ff8f8f', 'Inventory': '#f2b25c', 'Progress': '#b79cff', 'All entries': '#63cfc4'}
 TAB_COLORS = dict(DEFAULT_TABS)
@@ -71,13 +73,31 @@ def load(settings=None):
     GOLD = t.get('accent') or DEFAULT_ACCENT
     TAB_COLORS.clear()
     TAB_COLORS.update(DEFAULT_TABS)
-    TAB_COLORS.update({k: v for k, v in (t.get('tabs') or {}).items() if k in DEFAULT_TABS})
+    saved = t.get('tabs') or {}
+    TAB_COLORS.update({k: v for k, v in saved.items() if k in DEFAULT_TABS})
+    # a colour picked for the old Mods tab follows the pages that replaced it, unless one was picked since
+    if 'Mods' in saved:
+        for name in ('My Mods', 'Home'):
+            if name not in saved:
+                TAB_COLORS[name] = saved['Mods']
 
 
 def mix(a, b, t):
     """Colour a moved t of the way to colour b."""
     pa, pb = (int(a[i:i + 2], 16) for i in (1, 3, 5)), (int(b[i:i + 2], 16) for i in (1, 3, 5))
     return '#' + ''.join(f'{round(x + (y - x) * t):02x}' for x, y in zip(pa, pb))
+
+
+def sidebar_color():
+    """A strip a little darker than the window, so the page list reads as its own column."""
+    dark = int(BG[1:3], 16) + int(BG[3:5], 16) + int(BG[5:7], 16) < 420
+    return mix(BG, '#000000', 0.28 if dark else 0.06)
+
+
+def accent_ink():
+    """Text that can be read on the accent colour (dark ink on gold, light ink on a dark accent)."""
+    r, g, b = (int(GOLD[i:i + 2], 16) for i in (1, 3, 5))
+    return '#1c1914' if (r * 299 + g * 587 + b * 114) >= 150000 else TEXT
 
 
 def color_tabs(book, names):
@@ -118,6 +138,14 @@ def color_tabs(book, names):
 
 
 _books = []     # (each coloured notebook's redraw, for a change of colours while open)
+_navs = []      # (the sidebar's redraw: the notebook strip is gone, the page list takes its colours)
+
+
+def color_nav(paint):
+    """paint() redraws the sidebar's selected page. Called again when the colours change."""
+    if paint not in _navs:
+        _navs.append(paint)
+    paint()
 
 
 def refresh(root, settings=None):
@@ -126,6 +154,11 @@ def refresh(root, settings=None):
     apply(root, reload=False)
     for show in _books:
         show()
+    for paint in _navs:
+        try:
+            paint()
+        except tk.TclError:
+            pass
 
 
 def dark_title_bar(win):
@@ -294,6 +327,29 @@ def apply(root, reload=True):
                            ('*TCombobox*Listbox.selectForeground', TEXT), ('*TCombobox*Listbox.font', FONT)):
         root.option_add(pattern, value)
     s.configure('Swatch.TLabel', relief='solid', borderwidth=1, width=4)
+    # the sidebar, the gold Play / Install button, and the cards on Home and GameBanana
+    side = sidebar_color()
+    ink = accent_ink()
+    s.configure('Sidebar.TFrame', background=side)
+    s.configure('Sidebar.TLabel', background=side, foreground=SOFT)
+    s.configure('SidebarTitle.TLabel', background=side, foreground=GOLD, font=(FAMILY, 12, 'bold'))
+    s.configure('SidebarMuted.TLabel', background=side, foreground=MUTED, font=(FAMILY, 8))
+    s.configure('Gold.TButton', background=GOLD, foreground=ink, bordercolor=GOLD, padding=(12, 5),
+                lightcolor=GOLD, darkcolor=GOLD, focusthickness=1, font=(FAMILY, 9, 'bold'))
+    s.map('Gold.TButton', background=[('disabled', BG), ('pressed', mix(GOLD, '#000000', 0.18)),
+                                     ('active', mix(GOLD, '#ffffff', 0.18))],
+          foreground=[('disabled', DIM), ('pressed', ink), ('active', ink)],
+          bordercolor=[('disabled', BORDER), ('active', GOLD)])
+    s.configure('Card.TFrame', background=PANEL, bordercolor=BORDER, relief='solid', borderwidth=1,
+                lightcolor=PANEL, darkcolor=PANEL)
+    s.configure('Card.TLabel', background=PANEL, foreground=TEXT)
+    s.configure('CardMuted.TLabel', background=PANEL, foreground=MUTED)
+    s.configure('CardTitle.TLabel', background=PANEL, foreground=TEXT, font=(FAMILY, 10, 'bold'))
+    s.configure('CardValue.TLabel', background=PANEL, foreground=GOLD, font=(FAMILY, 22, 'bold'))
+    s.configure('CardWarn.TLabel', background=PANEL, foreground=WARN)
+    s.configure('Banner.TFrame', background=PANEL)
+    s.configure('BannerTitle.TLabel', background=PANEL, foreground=GOLD, font=(FAMILY, 20, 'bold'))
+    s.configure('BannerSub.TLabel', background=PANEL, foreground=SOFT, font=(FAMILY, 11))
     dark_title_bar(root)
     root.bind_class('Toplevel', '<Map>', _mapped, add='+')
     install_message_boxes()

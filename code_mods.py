@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -389,6 +390,20 @@ def _launcher_build(game):
     return next((b for b in builds if os.path.normcase(os.path.abspath(b.get('folder') or '')) == key), {})
 
 
+def builder_protocol(exe):
+    """The new launcher's builder's command protocol: 2 and up (nightly-913 or so) has `info` and builds a profile's
+    game with `build` (its `update` is gone); 1 (older, no `info`) updates it with `update`."""
+    try:
+        r = subprocess.run([str(exe), 'info', '--output', 'json'], capture_output=True, text=True, timeout=60,
+                           encoding='utf-8', errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        for line in r.stdout.splitlines():
+            if line.startswith('{'):
+                return int(json.loads(line).get('protocol') or 1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return 1
+
+
 def build_command(game):
     """The command the Longshot Launcher builds a game folder with (its builder from the toolchain of the game's
     version, the player's game file, DLSS / XeSS as chosen in the launcher). CodeModError saying what is missing."""
@@ -396,7 +411,9 @@ def build_command(game):
     folder = nxsave.launcher_version_of(game)
     if folder:      # the new launcher's build: its version's Longshot.exe updates the profile's game (builds\default);
         profile = nxsave.longshot_profile(game)    # the profile keeps the game file and the accepted licences
-        return [str(folder / 'Longshot.exe'), 'update', '--profile', str(profile), '--output', 'recomplauncher']
+        exe = folder / 'Longshot.exe'
+        return [str(exe), 'build' if builder_protocol(exe) >= 2 else 'update', '--profile', str(profile),
+                '--output', 'recomplauncher']
     version = nxsave.longshot_version(game)
     if not version:
         raise CodeModError(f'{game} has no longshot_version.txt: not a Longshot build.')

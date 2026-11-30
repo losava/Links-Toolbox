@@ -462,6 +462,18 @@ def is_launcher_version(d):
     return (d / 'longshot_release.json').is_file() and (d / 'builds').is_dir()
 
 
+def release_name(version):
+    """A launcher version folder's release (nightly-951-28cb22b9, v3.2.0): its longshot_release.json's version, as
+    newer launchers name the folders by a hash (versions\20aa9a8ae731271d); else the folder's own name."""
+    try:
+        name = json.loads((Path(version) / 'longshot_release.json').read_text(encoding='utf-8-sig')).get('version')
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return Path(version).name
+
+
 def launcher_version_of(game):
     """The version folder a game was built in by the new launcher (versions\\<v>), None for an old-style build."""
     game = Path(game)
@@ -477,7 +489,7 @@ def profile_builds():
         versions = [v for v in (launcher_home() / 'versions').iterdir() if is_launcher_version(v)]
     except OSError:
         return out
-    for v in sorted(versions, key=lambda v: version_key(v.name, v), reverse=True):
+    for v in sorted(versions, key=lambda v: version_key(release_name(v), v), reverse=True):
         try:
             out += sorted(b for b in (v / 'builds').iterdir() if b.is_dir() and program(b, 'longshot.exe'))
         except OSError:
@@ -507,7 +519,7 @@ def longshot_profile(game=None):
         found = []
     for p in found:     # (profile.json's version is the launcher's name for it: v4.0.0 or nightly-836)
         want = str(_profile_json(p).get('version') or '')
-        if want and (version.name == want or version.name.startswith(want + '-')):
+        if want and any(n == want or n.startswith(want + '-') for n in (version.name, release_name(version))):
             return p
     try:
         current = json.loads((launcher_home() / 'settings.json').read_text(encoding='utf-8-sig')).get('currentProfile')
@@ -584,7 +596,7 @@ def build_version(build, app=None):
         except OSError:
             pass
     version = launcher_version_of(build) if app in (None, 'Longshot') else None
-    return version.name if version else ''     # (a new-launcher build: its version folder's name, nightly-836-4d1e555f)
+    return release_name(version) if version else ''     # (a new-launcher build: its release, nightly-836-4d1e555f)
 
 
 def longshot_version(build):
@@ -613,10 +625,11 @@ def profile_patches(game=None):
     version = launcher_version_of(game or game_dir())
     if version is None:
         return False
-    m = re.match(r'nightly-(\d+)', version.name)
+    name = release_name(version)
+    m = re.match(r'nightly-(\d+)', name)
     if m:
         return int(m.group(1)) >= 835
-    return bool(re.match(r'v?\d', version.name)) and version_key(version.name) > version_key('v3.2.0')
+    return bool(re.match(r'v?\d', name)) and version_key(name) > version_key('v3.2.0')
 
 
 def builds_of(app):

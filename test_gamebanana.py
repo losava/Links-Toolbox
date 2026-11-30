@@ -379,6 +379,70 @@ def test_scroll_and_view_switch():
     print('ok scroll and view switch')
 
 
+def _right(widget):
+    return widget.winfo_rootx() + widget.winfo_width()
+
+
+def test_card_rows_stay_inside():
+    """Chips and buttons share the card's real width and do not draw past its right edge."""
+    import tkinter as tk
+    import tkinter.ttk as ttk
+    import theme
+    root = tk.Tk()
+    theme.apply(root)
+    sample = {'likes': 12, 'downloads': 3456, 'views': 99}
+
+    def build(width, buttons):
+        holder = tk.Frame(root, width=width, height=360)
+        holder.pack_propagate(False)
+        holder.pack()
+        card = theme.RoundCard(holder, radius=20)
+        card.pack(fill='both', expand=True)
+        box = card.inner
+        title = ttk.Label(box, text='A very long mod name that must wrap inside the card', style='CardTitle.TLabel',
+                          justify='left')
+        title.pack(anchor='w', pady=(8, 0))
+        stats = theme.StatsRow(box)
+        stats.pack(fill='x', pady=(4, 0))
+        stats.show(sample)
+        row = theme.EvenRow(box, gap=6, style='Card.TFrame')
+        row.pack(fill='x', pady=(8, 0))
+        for text, kind in buttons:
+            theme.pill(row, text, kind=kind, canvas_bg=theme.PANEL)
+        theme.watch_wrap(box, [title])
+        root.update()
+        return holder, card, box, stats, row, title
+
+    import tkinter.ttk as ttk
+    for width, buttons in ((220, (('View mod', 0), ('Mod page', 2))),
+                           (340, (('View mod', 0), ('Mod page', 2))),
+                           (480, (('Download', 0),))):
+        holder, card, box, stats, row, title = build(width, buttons)
+        chips = stats.winfo_children()
+        assert len(chips) == 3, len(chips)
+        assert len({c._fill for c in chips}) == 1
+        chip_w = [c.winfo_width() for c in chips]
+        assert max(chip_w) - min(chip_w) <= 2, chip_w
+        acts = row.winfo_children()
+        assert len(acts) == len(buttons)
+        act_w = [b.winfo_width() for b in acts]
+        assert max(act_w) - min(act_w) <= 2, act_w
+        limit = min(_right(box), _right(card))
+        for widget in chips + acts:
+            assert widget.winfo_rootx() >= box.winfo_rootx() - 1
+            assert _right(widget) <= limit + 1, (width, _right(widget), limit, widget.winfo_width())
+        assert int(title.cget('wraplength')) <= box.winfo_width()
+        # narrowing the card lays the row out again, still inside
+        holder.configure(width=max(180, width - 80))
+        root.update()
+        limit = min(_right(box), _right(card))
+        for widget in list(stats.winfo_children()) + list(row.winfo_children()):
+            assert _right(widget) <= limit + 1, (width, _right(widget), limit)
+        holder.destroy()
+    root.destroy()
+    print('ok card bounds')
+
+
 if __name__ == '__main__':
     test_urls_and_parse()
     test_lists_use_the_fake_fetch()
@@ -387,4 +451,5 @@ if __name__ == '__main__':
     test_wheel_steps()
     test_more_and_blurbs()
     test_scroll_and_view_switch()
+    test_card_rows_stay_inside()
     print('ok')

@@ -1049,34 +1049,39 @@ class Toolbox:
     def make_icon_box(self, tab):
         card, box = theme.section(tab, 'Icon')
         card.pack(fill='x', pady=(12, 0))
-        self.icon_preview = ttk.Label(box)
-        self.icon_preview.grid(row=0, column=0, rowspan=6, sticky='nw', padx=(0, 16))
+        row = ttk.Frame(box, style='Card.TFrame')
+        row.pack(fill='x')
+        self.icon_preview = ttk.Label(row)
+        self.icon_preview.pack(side='left', anchor='n', padx=(0, 12))
+        opts = ttk.Frame(row, style='Card.TFrame')
+        opts.pack(side='left', fill='x', expand=True)
         self.icon_pixels = None
         self.icon_kind = tk.StringVar(value="Link's Tool Box")
-        r = 0
         for name in icons.STYLES:
-            ttk.Radiobutton(box, text=name, value=name, variable=self.icon_kind,
-                            command=self.preview_icon).grid(row=r, column=1, sticky='w')
-            r += 1
-        ttk.Radiobutton(box, text='A save slot\'s picture:', value='slot', variable=self.icon_kind,
-                        command=self.preview_icon).grid(row=r, column=1, sticky='w')
+            ttk.Radiobutton(opts, text=name, value=name, variable=self.icon_kind,
+                            command=self.preview_icon).pack(anchor='w')
+        slot_row = theme.FlowBar(opts, style='Card.TFrame')
+        slot_row.pack(fill='x', pady=(4, 0))
+        ttk.Radiobutton(slot_row, text='A save slot\'s picture:', value='slot', variable=self.icon_kind,
+                        command=self.preview_icon)
         self.icon_slot = tk.StringVar()
-        slot_box = ttk.Combobox(box, textvariable=self.icon_slot, state='readonly', width=12,
+        slot_box = ttk.Combobox(slot_row, textvariable=self.icon_slot, state='readonly', width=12,
                                 values=[label for label, _ in self.saves.slots])
-        slot_box.grid(row=r, column=2, sticky='w', padx=(6, 0))
         slot_box.bind('<<ComboboxSelected>>', lambda _e: (self.icon_kind.set('slot'), self.preview_icon()))
         if self.saves.slots:
             slot_box.current(0)
-        r += 1
-        ttk.Label(box, text='Which part (left to right)', foreground=theme.MUTED).grid(row=r, column=1, sticky='w',
-                                                                                      padx=(22, 0))
+        ttk.Label(opts, text='Which part (left to right)', style='CardMuted.TLabel').pack(anchor='w', pady=(6, 0))
         self.icon_offset = tk.DoubleVar(value=50)
-        ttk.Scale(box, from_=0, to=100, variable=self.icon_offset, length=180,
-                  command=lambda _v: self.icon_kind.get() == 'slot' and self.soon_preview()).grid(
-            row=r, column=2, sticky='w', padx=(6, 0))
-        r += 1
+        scale = ttk.Scale(opts, from_=0, to=100, variable=self.icon_offset,
+                          command=lambda _v: self.icon_kind.get() == 'slot' and self.soon_preview())
+        scale.pack(fill='x', pady=(2, 0))
+
+        def fit_scale(event):
+            if event.width > 40:
+                scale.configure(length=max(80, event.width - 8))
+        opts.bind('<Configure>', fit_scale, add='+')
         buttons = theme.FlowBar(box, style='Card.TFrame')
-        buttons.grid(row=r, column=1, columnspan=3, sticky='ew', pady=(8, 0))
+        buttons.pack(fill='x', pady=(8, 0))
         theme.pill(buttons, 'Use this icon', command=self.use_icon, canvas_bg=theme.PANEL)
         theme.pill(buttons, 'Shortcut on the Desktop', command=lambda: self.shortcut(1), kind=1, canvas_bg=theme.PANEL)
         theme.pill(buttons, 'Shortcut next to Link Toolbox.bat', command=lambda: self.shortcut(0), kind=2,
@@ -1084,8 +1089,9 @@ class Toolbox:
         theme.pill(buttons, 'Play shortcut on the Desktop...', command=self.play_shortcut, kind=3,
                   canvas_bg=theme.PANEL)
         self.icon_status = ttk.Label(box, text='A .bat file cannot have an icon: start the toolbox from a shortcut '
-                                      'to see this one.', foreground=theme.MUTED, wraplength=520, justify='left')
-        self.icon_status.grid(row=r + 1, column=1, columnspan=3, sticky='w', pady=(6, 0))
+                                      'to see this one.', foreground=theme.MUTED, justify='left')
+        self.icon_status.pack(anchor='w', pady=(6, 0))
+        theme.watch_wrap(box, [self.icon_status])
         self._icon_job = None
         self.show_icon_file()
 

@@ -30,8 +30,8 @@ FONT = (FAMILY, 9)
 # each tab's own colour
 # 'Mods' is the old name of My Mods: a saved colour for it still applies (see load)
 DEFAULT_TABS = {'Home': '#7ccf8a', 'My Mods': '#7ccf8a', 'Mods': '#7ccf8a', 'GameBanana': '#e6c35c',
-                'Save editor': '#e4c783', 'Settings': '#7fb3f5', 'Folders': '#7fb3f5', 'Look': '#f58fc8',
-                'Updates': '#c9e26b',
+                'Save editor': '#e4c783', 'Settings': '#7fb3f5', 'Folders': '#7fb3f5',
+                'Look': '#f58fc8', 'Updates': '#c9e26b',
                 'Stats': '#ff8f8f', 'Inventory': '#f2b25c', 'Progress': '#b79cff', 'All entries': '#63cfc4'}
 TAB_COLORS = dict(DEFAULT_TABS)
 _count = 0
@@ -522,23 +522,63 @@ class FlowBar(ttk.Frame):
         self.bind('<Configure>', self._on_configure)
 
     def _on_configure(self, event):
-        if event.width < 2 or event.width == self._width:
+        if event.width < 2:
+            return
+        if getattr(self, '_laying', False):
+            self._pending = event.width
+            return
+        if event.width == self._width:
             return
         self._width = event.width
         self._layout(event.width)
+        pending = getattr(self, '_pending', None)
+        self._pending = None
+        if pending and pending != self._width and pending > 1:
+            self._width = pending
+            self._layout(pending)
 
     def _layout(self, width):
-        row = col = x = 0
-        for child in self.winfo_children():
-            child.update_idletasks()
-            w = max(child.winfo_reqwidth(), 1)
-            if col and x + w > width:
-                row += 1
-                col = 0
-                x = 0
-            child.grid(row=row, column=col, sticky='w', padx=(0, 6), pady=2)
-            x += w + 6
-            col += 1
+        if getattr(self, '_laying', False):
+            return
+        self._laying = True
+        try:
+            rows = getattr(self, '_rows', [])
+            kids = [c for c in self.winfo_children() if c not in rows and c.winfo_exists()]
+            for child in kids:
+                try:
+                    child.pack_forget()
+                except tk.TclError:
+                    pass
+                try:
+                    child.grid_forget()
+                except tk.TclError:
+                    pass
+            for row in rows:
+                try:
+                    row.destroy()
+                except tk.TclError:
+                    pass
+            self._rows = []
+            try:
+                style = self.cget('style')
+            except tk.TclError:
+                style = ''
+            current = None
+            used = 0
+            for child in kids:
+                child.update_idletasks()
+                w = max(child.winfo_reqwidth(), 1) + 8
+                if current is None or (used and used + w > width):
+                    current = ttk.Frame(self, style=style) if style else ttk.Frame(self)
+                    current.pack(anchor='w', fill='x')
+                    self._rows.append(current)
+                    used = 0
+                child.pack(in_=current, side='left', padx=(0, 8), pady=4)
+                used += w
+            self.update_idletasks()
+        finally:
+            self._laying = False
+        bubble_fit(self)
 
 
 class PillButton(tk.Canvas):
@@ -629,8 +669,12 @@ class PillButton(tk.Canvas):
 
     def redraw(self):
         self.delete('all')
-        w = max(self.winfo_width(), self._needed())
-        h = max(self.winfo_height(), 34)
+        w = self.winfo_width()
+        if w < 4:
+            w = self._needed()
+        h = self.winfo_height()
+        if h < 4:
+            h = 34
         if self._disabled:
             fill, ink = BG, DIM
         elif self._selected or self._primary:
@@ -672,8 +716,12 @@ class Chip(tk.Canvas):
     def redraw(self):
         self.delete('all')
         tall = len(self._lines) > 1
-        w = max(self.winfo_width(), 64)
-        h = max(self.winfo_height(), 36 if tall else 22)
+        w = self.winfo_width()
+        if w < 4:
+            w = 88 if tall else max(72, 20 + len(self._text) * 7)
+        h = self.winfo_height()
+        if h < 4:
+            h = 36 if tall else 22
         try:
             super().configure(background=PANEL)
         except tk.TclError:
@@ -687,60 +735,123 @@ class Chip(tk.Canvas):
 
 
 class RoundCard(tk.Frame):
-    """A rounded card. Put the contents in .inner. The card grows to fit them."""
+    """A rounded card. Put the contents in .inner.
 
-    def __init__(self, master, radius=18):
-        super().__init__(master, background=BG)
+    The inner frame is packed, so the card's height is the real height of what is in it.
+    The canvas is only the rounded background; it does not set anyone's height.
+    """
+
+    def __init__(self, master, radius=18, padding=12):
+        super().__init__(master, background=BG, highlightthickness=0, bd=0)
         self.radius = radius
-        self.canvas = tk.Canvas(self, highlightthickness=0, background=BG, height=48, borderwidth=0)
-        self.canvas.pack(fill='both', expand=True)
-        self.inner = ttk.Frame(self.canvas, style='Card.TFrame', padding=10)
-        self._win = self.canvas.create_window(12, 12, window=self.inner, anchor='nw')
+        self.canvas = tk.Canvas(self, highlightthickness=0, background=BG, borderwidth=0, height=1)
+        self.canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.inner = ttk.Frame(self, style='Card.TFrame', padding=padding)
+        self.inner.pack(fill='both', expand=True, padx=3, pady=3)
+        self.inner.lift()
         _track(self)
+        self.bind('<Configure>', lambda _e: self.redraw())
         self.inner.bind('<Configure>', self._fit)
-        self.canvas.bind('<Configure>', lambda _e: self.redraw())
 
     def _fit(self, _e=None):
-        try:
-            h = self.inner.winfo_reqheight() + 24
-            self.canvas.configure(height=max(48, h))
-        except tk.TclError:
-            return
         self.redraw()
 
     def redraw(self):
         try:
-            w = max(self.canvas.winfo_width(), 20)
-            h = max(self.canvas.winfo_height(), 20)
+            w = max(self.winfo_width(), 20)
+            h = max(self.winfo_height(), 20)
         except tk.TclError:
             return
+        self.canvas.configure(width=w, height=h, background=BG)
         self.canvas.delete('card')
-        self.canvas.configure(background=BG)
         round_rect(self.canvas, 2, 2, w - 2, h - 2, self.radius, fill=PANEL, outline=mix(BORDER, GOLD, 0.4),
                    width=1, tags='card')
-        self.canvas.coords(self._win, 12, 12)
-        self.canvas.itemconfigure(self._win, width=max(10, w - 24))
-        self.canvas.tag_lower('card')
 
 
-class StatsRow(ttk.Frame):
-    """Likes, downloads and views: three chips of the same width, the same gap, one row."""
+class EvenRow(ttk.Frame):
+    """One row of widgets, each the same width, the same gap, and none wider than this row.
+
+    The width comes from the row's own Configure event (the card's real width), not from how
+    wide the text would like to be.
+    """
+
+    def __init__(self, master, gap=6, **kw):
+        super().__init__(master, **kw)
+        self.gap = gap
+        self._width = 0
+        self.bind('<Configure>', self._on_configure)
+
+    def _on_configure(self, event):
+        if event.width < 2 or event.width == self._width:
+            return
+        self._width = event.width
+        self.layout(event.width)
+
+    def layout(self, width):
+        kids = [w for w in self.winfo_children() if w.winfo_exists()]
+        n = len(kids)
+        if n < 1 or width < 2:
+            return
+        slot = max(1, (width - self.gap * (n - 1)) // n)
+        for i in range(8):
+            self.columnconfigure(i, minsize=0, weight=0, uniform='')
+        for i, child in enumerate(kids):
+            try:
+                child.configure(width=slot)
+            except tk.TclError:
+                pass
+            child.grid(row=0, column=i, sticky='nsew', padx=(0 if i == 0 else self.gap, 0))
+            self.columnconfigure(i, minsize=slot, weight=1)
+        bubble_fit(self)
+
+
+class StatsRow(EvenRow):
+    """Likes, downloads and views: one shared chip style, equal width, equal gaps, text centered."""
 
     def __init__(self, master):
-        super().__init__(master, style='Card.TFrame')
-        for col in range(3):
-            self.columnconfigure(col, weight=1, uniform='stats')
+        super().__init__(master, gap=6, style='Card.TFrame')
 
     def show(self, card):
         self._card = card
         for w in self.winfo_children():
             w.destroy()
-        fills = (mix(PANEL, GOLD, 0.4), mix(PANEL, SELECT, 0.55), mix(PANEL, HOVER, 0.9))
+        self._width = 0
+        fill = mix(PANEL, GOLD, 0.30)
         bits = (('Likes', card.get('likes')), ('Downloads', card.get('downloads')), ('Views', card.get('views')))
-        for col, ((label, n), fill) in enumerate(zip(bits, fills)):
+        for label, n in bits:
             value = f'{n:,}' if isinstance(n, int) else '-'
-            chip = Chip(self, f'{label} {value}', fill=fill, lines=(label, value))
-            chip.grid(row=0, column=col, sticky='ew', padx=3, pady=1)
+            Chip(self, f'{label} {value}', fill=fill, lines=(label, value))
+        self.layout(self.winfo_width())
+
+
+def bubble_fit(widget):
+    """Ask every rounded card above widget to measure its contents again."""
+    seen = set()
+    w = getattr(widget, 'master', None)
+    while w is not None and id(w) not in seen:
+        seen.add(id(w))
+        fit = getattr(w, '_fit', None)
+        if callable(fit):
+            fit()
+        w = getattr(w, 'master', None)
+
+
+def watch_wrap(frame, labels):
+    """Keep each label's wrapping inside the frame. Runs again whenever the frame's width changes."""
+    def fit(event):
+        if event.width < 20:
+            return
+        wrap = max(40, event.width - 28)
+        for label in labels:
+            try:
+                label.configure(wraplength=wrap)
+            except tk.TclError:
+                pass
+    frame.bind('<Configure>', fit, add='+')
+    try:
+        fit(type('E', (), {'width': frame.winfo_width()})())
+    except tk.TclError:
+        pass
 
 
 def pill(parent, text, command=None, kind=0, state='normal', canvas_bg=None):
@@ -751,12 +862,14 @@ def pill(parent, text, command=None, kind=0, state='normal', canvas_bg=None):
 
 
 def section(parent, title):
-    """A rounded card and the frame to put its contents in. Pack or grid the card."""
-    card = RoundCard(parent, radius=16)
-    ttk.Label(card.inner, text=title, style='CardTitle.TLabel').pack(anchor='w', pady=(0, 6))
+    """A rounded card and the frame to put its contents in. Pack or grid the card.
+
+    The body does not stretch a middle column: a note after a spinbox stays next to it.
+    """
+    card = RoundCard(parent, radius=16, padding=(12, 10))
+    ttk.Label(card.inner, text=title, style='CardTitle.TLabel').pack(anchor='w', pady=(0, 8))
     body = ttk.Frame(card.inner, style='Card.TFrame')
-    body.pack(fill='both', expand=True)
-    body.columnconfigure(1, weight=1)
+    body.pack(fill='x', pady=(0, 4))
     return card, body
 
 

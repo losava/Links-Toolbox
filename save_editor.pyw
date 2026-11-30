@@ -294,22 +294,19 @@ class App(ttk.Frame):
         self._loading = False
         self.inv_rows = self.flag_rows = self.rows = []
 
-        top = ttk.Frame(self, padding=(10, 10, 10, 4))
-        top.pack(fill='x')
+        top = theme.FlowBar(self)
+        top.pack(fill='x', padx=10, pady=(10, 4))
         # whose save this is: Triforce, NX2navi or Longshot (each keeps its own saves); pick another to edit those
-        ttk.Label(top, text='Game').pack(side='left')
+        ttk.Label(top, text='Game')
         self.game_var = tk.StringVar()
         self.game_box = ttk.Combobox(top, textvariable=self.game_var, state='readonly', width=13)
-        self.game_box.pack(side='left', padx=(6, 12))
         self.game_box.bind('<<ComboboxSelected>>', lambda _e: self.pick_location())
         self.locations = []
-        ttk.Label(top, text='Save slot').pack(side='left')
+        ttk.Label(top, text='Save slot')
         self.slot_var = tk.StringVar()
         self.slot_box = ttk.Combobox(top, textvariable=self.slot_var, state='readonly', width=14)
-        self.slot_box.pack(side='left', padx=(6, 12))
         self.slot_box.bind('<<ComboboxSelected>>', lambda _e: self.pick_slot())
         self.summary = ttk.Label(top, text='', foreground=theme.SOFT)
-        self.summary.pack(side='left')
 
         bottom = ttk.Frame(self, padding=(10, 6, 10, 10))
         bottom.pack(side='bottom', fill='x')
@@ -371,36 +368,62 @@ class App(ttk.Frame):
             tab.columnconfigure(c, weight=1, uniform='col')
         self.vars = {}
 
+        stat_cards = []
+
         def box(col, row, title):
             card, f = theme.section(tab, title)
-            card.grid(row=row, column=col, sticky='nsew', padx=5, pady=5)
+            # label, control, then the short note. Nothing here is stretched to the card's right edge.
+            f.columnconfigure(0, weight=0)
+            f.columnconfigure(1, weight=0)
+            f.columnconfigure(2, weight=0)
+            stat_cards.append((card, col, row))
             return f
 
         def spin(frame, r, label, key, lo, hi, step=1, note=''):
-            ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2)
+            ttk.Label(frame, text=label, style='Card.TLabel').grid(
+                row=r, column=0, sticky='w', padx=(0, 10), pady=6)
             var = self.vars[key] = tk.StringVar()
             w = ttk.Spinbox(frame, textvariable=var, from_=lo, to=hi, increment=step, width=8)
-            w.grid(row=r, column=1, sticky='w', padx=(8, 0), pady=2)
+            w.grid(row=r, column=1, sticky='w', pady=6)
             var.trace_add('write', lambda *_: self.stat_changed(key))
-            lab = ttk.Label(frame, text=note, foreground=theme.MUTED)
-            lab.grid(row=r, column=2, sticky='w', padx=(6, 0))
+            lab = ttk.Label(frame, text=note, style='CardMuted.TLabel')
+            lab.grid(row=r, column=2, sticky='w', padx=(8, 0), pady=6)
             self.vars[key + ':spin'], self.vars[key + ':note'] = w, lab
             return w
 
-        def combo(frame, r, label, key, values, width=24):
-            ttk.Label(frame, text=label).grid(row=r, column=0, sticky='w', pady=2)
+        def combo(frame, r, label, key, values, width=18):
+            ttk.Label(frame, text=label, style='Card.TLabel').grid(
+                row=r, column=0, sticky='w', padx=(0, 10), pady=6)
             var = self.vars[key] = tk.StringVar()
             w = ttk.Combobox(frame, textvariable=var, values=values, state='readonly', width=width)
-            w.grid(row=r, column=1, columnspan=2, sticky='w', padx=(8, 0), pady=2)
+            w.grid(row=r, column=1, columnspan=2, sticky='w', pady=6)
             w.bind('<<ComboboxSelected>>', lambda _e: self.stat_changed(key))
             self.vars[key + ':box'] = w
             return w
 
         def buttons(frame, r, *pairs):
             bar = theme.FlowBar(frame, style='Card.TFrame')
-            bar.grid(row=r, column=0, columnspan=3, sticky='ew', pady=(6, 0))
+            bar.grid(row=r, column=0, columnspan=3, sticky='ew', pady=(8, 6))
             for i, (text, cmd) in enumerate(pairs):
                 theme.pill(bar, text, command=cmd, kind=i, canvas_bg=theme.PANEL)
+
+        def place_stats(width):
+            if not stat_cards or not getattr(self, 'stats_note', None):
+                return
+            cols = 3 if width >= 980 else (2 if width >= 680 else 1)
+            ordered = sorted(stat_cards, key=lambda item: (item[2], item[1]))
+            if cols == 3:
+                laid = [(card, col, row) for card, col, row in stat_cards]
+                note_row = 3
+            else:
+                laid = [(card, i % cols, i // cols) for i, (card, _c, _r) in enumerate(ordered)]
+                note_row = (len(laid) + cols - 1) // cols
+            for card, col, row in laid:
+                card.grid(row=row, column=col, sticky='nsew', padx=6, pady=6)
+            self.stats_note.grid(row=note_row, column=0, columnspan=cols, sticky='ew', padx=12, pady=(8, 4))
+            for c in range(3):
+                tab.columnconfigure(c, weight=1 if c < cols else 0, uniform='col' if c < cols else '')
+        tab.bind('<Configure>', lambda e: place_stats(e.width), add='+')
 
         f = box(0, 0, 'Hearts, magic and rupees')
         spin(f, 0, 'Heart containers', 'max_hearts', 3, 20)
@@ -412,7 +435,7 @@ class App(ttk.Frame):
         buttons(f, 6, ('Full hearts', lambda: self.fill_stat('hearts')),
                 ('Full magic', lambda: self.fill_stat('magic')), ('Full wallet', lambda: self.fill_stat('rupees')))
         age = theme.FlowBar(f, style='Card.TFrame')
-        age.grid(row=7, column=0, columnspan=3, sticky='ew', pady=(10, 0))
+        age.grid(row=7, column=0, columnspan=3, sticky='ew', pady=(4, 8))
         ttk.Label(age, text='Age', style='Card.TLabel')
         self.age_label = ttk.Label(age, text='', foreground=theme.GOLD, font=(theme.FAMILY, 9, 'bold'),
                                    style='Card.TLabel')
@@ -420,16 +443,17 @@ class App(ttk.Frame):
 
         f = box(0, 1, 'Slot picture')
         self.picture = ttk.Label(f, text='', foreground=theme.MUTED, cursor='hand2', anchor='center')
-        self.picture.grid(row=0, column=0, columnspan=3, sticky='nsew')
+        self.picture.grid(row=0, column=0, columnspan=3, sticky='nsew', pady=6)
         self.picture.bind('<Button-1>', lambda _e: self.show_picture())
         self.picture_png = self.picture_small = None
 
         f = box(2, 1, 'Bags and quiver')
         for r, (key, label, *_rest) in enumerate(cat.BAGS):
             combo(f, r, label, 'bag:' + key, [], width=18)
-        ttk.Label(f, text='Only bigger sizes are offered: the game gives them in order.', foreground=theme.MUTED,
-                  wraplength=300, justify='left').grid(row=len(cat.BAGS), column=0, columnspan=3, sticky='w',
-                                                       pady=(4, 0))
+        bag_note = ttk.Label(f, text='Only bigger sizes are offered: the game gives them in order.',
+                             foreground=theme.MUTED, justify='left')
+        bag_note.grid(row=len(cat.BAGS), column=0, columnspan=3, sticky='ew', pady=(6, 8))
+        theme.watch_wrap(f, [bag_note])
 
         f = box(1, 0, 'How many')
         for r, (label, item, _bag, _most) in enumerate(cat.AMOUNTS):
@@ -445,48 +469,48 @@ class App(ttk.Frame):
         for r, (label, _entry, most) in enumerate(cat.SMALL_KEYS):
             spin(f, r, label, f'key:{r}', 0, most, 1, f'of {most}')
         buttons(f, len(cat.SMALL_KEYS), ('All keys', self.fill_keys))
-        self.stats_note = ttk.Label(tab, text='', foreground=theme.ERROR, wraplength=900, justify='left')
-        self.stats_note.grid(row=3, column=0, columnspan=3, sticky='w', padx=6, pady=(4, 0))
-        tab.rowconfigure(2, weight=1)
+        self.stats_note = ttk.Label(tab, text='', foreground=theme.ERROR, justify='left')
+        theme.watch_wrap(tab, [self.stats_note])
+        place_stats(980)
         return outer
 
     def make_inventory(self):
         tab = ttk.Frame(self.book, padding=(0, 8, 0, 0))
-        bar = ttk.Frame(tab)
+        bar = theme.FlowBar(tab)
         bar.pack(fill='x', pady=(0, 6))
-        ttk.Label(bar, text='Search').pack(side='left')
+        ttk.Label(bar, text='Search')
         self.inv_search = tk.StringVar()
         self.inv_entry = ttk.Entry(bar, textvariable=self.inv_search, width=24)
-        self.inv_entry.pack(side='left', padx=(6, 12))
         self.inv_search.trace_add('write', lambda *_: self.soon('inv', self.refill_inventory))
-        ttk.Label(bar, text='Show').pack(side='left')
+        ttk.Label(bar, text='Show')
         self.inv_show = tk.StringVar(value='All items')
         w = ttk.Combobox(bar, textvariable=self.inv_show, state='readonly', width=16,
                          values=['All items', 'Have', 'Missing', 'Can be given', 'Edited'])
-        w.pack(side='left', padx=(6, 12))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_inventory())
-        ttk.Label(bar, text='Group').pack(side='left')
+        ttk.Label(bar, text='Group')
         self.inv_group = tk.StringVar(value='All')
         w = ttk.Combobox(bar, textvariable=self.inv_group, state='readonly', width=11, values=['All', *cat.GROUPS])
-        w.pack(side='left', padx=(6, 12))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_inventory())
-        ttk.Label(bar, text='Age').pack(side='left')
+        ttk.Label(bar, text='Age')
         self.inv_age = tk.StringVar(value='All')
         w = ttk.Combobox(bar, textvariable=self.inv_age, state='readonly', width=7, values=['All', 'Young', 'Adult',
                                                                                              'Both'])
-        w.pack(side='left', padx=(6, 0))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_inventory())
 
-        act = theme.FlowBar(tab)
-        act.pack(side='bottom', fill='x', pady=(6, 0))
+        foot = ttk.Frame(tab)
+        foot.pack(side='bottom', fill='x', pady=(6, 0))
+        act = theme.FlowBar(foot)
+        act.pack(fill='x')
         theme.pill(act, 'Give', command=lambda: self.give_items(True))
         theme.pill(act, 'Take away', command=lambda: self.give_items(False), kind=3)
         theme.pill(act, 'Give everything missing', command=self.give_all, kind=1)
         self.clear_found = tk.BooleanVar(value=False)
-        ttk.Checkbutton(act, text='Taking away also forgets it was found (its "found" flags)',
-                        variable=self.clear_found)
-        ttk.Label(act, text='Double-click: give / take away.  Ctrl/Shift-click: pick several.',
-                  foreground=theme.MUTED)
+        ttk.Checkbutton(act, text='Also forget it was found', variable=self.clear_found)
+        hint = ttk.Label(foot, text='Taking an item away can also clear its "found" flags. '
+                         'Double-click gives or takes it. Ctrl or Shift-click picks several.',
+                         foreground=theme.MUTED, justify='left')
+        hint.pack(anchor='w', pady=(4, 0))
+        theme.watch_wrap(foot, [hint])
 
         cols = (('item', 'Item', 240, True), ('group', 'Group', 100, False), ('age', 'Age', 70, False),
                 ('have', 'Have', 70, False), ('id', 'Name in the game files', 300, True))
@@ -499,32 +523,33 @@ class App(ttk.Frame):
 
     def make_flags(self):
         tab = ttk.Frame(self.book, padding=(0, 8, 0, 0))
-        bar = ttk.Frame(tab)
+        bar = theme.FlowBar(tab)
         bar.pack(fill='x', pady=(0, 6))
-        ttk.Label(bar, text='Search').pack(side='left')
+        ttk.Label(bar, text='Search')
         self.flag_search = tk.StringVar()
         self.flag_entry = ttk.Entry(bar, textvariable=self.flag_search, width=30)
-        self.flag_entry.pack(side='left', padx=(6, 12))
         self.flag_search.trace_add('write', lambda *_: self.soon('flags', self.refill_flags))
-        ttk.Label(bar, text='Group').pack(side='left')
+        ttk.Label(bar, text='Group')
         self.flag_group = tk.StringVar(value='All')
         w = ttk.Combobox(bar, textvariable=self.flag_group, state='readonly', width=28,
                          values=['All', *cat.FLAG_GROUPS])
-        w.pack(side='left', padx=(6, 12))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_flags())
-        ttk.Label(bar, text='Show').pack(side='left')
+        ttk.Label(bar, text='Show')
         self.flag_show = tk.StringVar(value='All')
         w = ttk.Combobox(bar, textvariable=self.flag_show, state='readonly', width=9,
                          values=['All', 'On', 'Off', 'Edited'])
-        w.pack(side='left', padx=(6, 0))
         w.bind('<<ComboboxSelected>>', lambda _e: self.refill_flags())
-        act = theme.FlowBar(tab)
-        act.pack(side='bottom', fill='x', pady=(6, 0))
+        foot = ttk.Frame(tab)
+        foot.pack(side='bottom', fill='x', pady=(6, 0))
+        act = theme.FlowBar(foot)
+        act.pack(fill='x')
         theme.pill(act, 'Set on', command=lambda: self.set_flags(True))
         theme.pill(act, 'Set off', command=lambda: self.set_flags(False), kind=3)
         self.flag_count = ttk.Label(act, text='', foreground=theme.MUTED)
-        ttk.Label(act, text='Double-click or Space: switch.  Some quests need several flags and items together.',
-                  foreground=theme.MUTED)
+        hint = ttk.Label(foot, text='Double-click or Space switches a flag. Some quests need several flags and items together.',
+                         foreground=theme.MUTED, justify='left')
+        hint.pack(anchor='w', pady=(4, 0))
+        theme.watch_wrap(foot, [hint])
         cols = (('flag', 'Flag', 560, True), ('group', 'Group', 180, False), ('value', 'Value', 70, False))
         frm, self.flag_tree = make_tree(tab, cols, select='extended')
         frm.pack(fill='both', expand=True)
@@ -535,28 +560,24 @@ class App(ttk.Frame):
 
     def make_all(self):
         tab = ttk.Frame(self.book, padding=(0, 8, 0, 0))
-        bar = ttk.Frame(tab)
+        bar = theme.FlowBar(tab)
         bar.pack(fill='x', pady=(0, 6))
-        ttk.Label(bar, text='File').pack(side='left')
+        ttk.Label(bar, text='File')
         self.kind_var = tk.StringVar()
         self.kind_box = ttk.Combobox(bar, textvariable=self.kind_var, state='readonly', width=30)
-        self.kind_box.pack(side='left', padx=(6, 12))
         self.kind_box.bind('<<ComboboxSelected>>', lambda _e: self.refill())
-        ttk.Label(bar, text='Search').pack(side='left')
+        ttk.Label(bar, text='Search')
         self.search_var = tk.StringVar()
         self.all_entry = ttk.Entry(bar, textvariable=self.search_var, width=28)
-        self.all_entry.pack(side='left', padx=(6, 12))
         self.search_var.trace_add('write', lambda *_: self.soon('all', self.refill))
-        ttk.Label(bar, text='Type').pack(side='left')
+        ttk.Label(bar, text='Type')
         self.type_var = tk.StringVar(value='All')
         self.type_box = ttk.Combobox(bar, textvariable=self.type_var, state='readonly', width=14, values=['All'])
-        self.type_box.pack(side='left', padx=(6, 12))
         self.type_box.bind('<<ComboboxSelected>>', lambda _e: self.refill())
         self.named_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(bar, text='Named only', variable=self.named_var, command=self.refill).pack(side='left')
+        ttk.Checkbutton(bar, text='Named only', variable=self.named_var, command=self.refill)
         self.changed_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bar, text='Edited only', variable=self.changed_var, command=self.refill).pack(side='left',
-                                                                                                    padx=(10, 0))
+        ttk.Checkbutton(bar, text='Edited only', variable=self.changed_var, command=self.refill)
         cols = (('name', 'Name', 520, True), ('type', 'Type', 110, False), ('value', 'Value', 380, True))
         frm, self.tree = make_tree(tab, cols)
         frm.pack(fill='both', expand=True)
@@ -1374,15 +1395,14 @@ class App(ttk.Frame):
             mark = '   (this one)' if os.path.normcase(str(d)) == os.path.normcase(str(here)) else ''
             ttk.Checkbutton(frm, text=f'{app}  —  {d}{mark}', variable=var).pack(anchor='w', pady=(4, 0))
             checks.append((var, app, d))
-        row = ttk.Frame(frm)
+        row = theme.FlowBar(frm)
         row.pack(fill='x', pady=(12, 0))
-        ttk.Label(row, text='Into slot').pack(side='left')
+        ttk.Label(row, text='Into slot')
         slot_var = tk.StringVar(value=s.label)
         ttk.Combobox(row, textvariable=slot_var, state='readonly', width=10,
-                     values=[f'Slot {n}' for n in range(1, 7)]).pack(side='left', padx=(8, 12))
-        theme.pill(row, 'All', command=lambda: [v.set(True) for v, *_ in checks], kind=1).pack(side='left')
-        theme.pill(row, 'None', command=lambda: [v.set(False) for v, *_ in checks], kind=3).pack(
-            side='left', padx=(6, 0))
+                     values=[f'Slot {n}' for n in range(1, 7)])
+        theme.pill(row, 'All', command=lambda: [v.set(True) for v, *_ in checks], kind=1)
+        theme.pill(row, 'None', command=lambda: [v.set(False) for v, *_ in checks], kind=3)
         ttk.Label(frm, text='What is in that slot now is copied into the backups folder first. Close every game '
                             'before saving.', foreground=theme.MUTED, wraplength=560, justify='left').pack(
             anchor='w', pady=(10, 0))

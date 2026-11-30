@@ -445,13 +445,10 @@ class Browser(ttk.Frame):
         for key, label, sort in SORTS:
             btn = theme.PillButton(sorts, text=label, fill=theme.mix(theme.PANEL, theme.GOLD, 0.18),
                                    command=lambda s=sort: self.pick_sort(s))
-            btn.grid(row=0, column=len(self.sort_buttons))
             self.sort_buttons[sort] = btn
         self.view_big = theme.PillButton(sorts, text='Big', command=lambda: self.set_view('big'))
         self.view_cards = theme.PillButton(sorts, text='Cards', fill=theme.mix(theme.PANEL, theme.SELECT, 0.4),
                                           command=lambda: self.set_view('grid'))
-        self.view_big.grid(row=0, column=len(SORTS))
-        self.view_cards.grid(row=0, column=len(SORTS) + 1)
         self._paint_sort()
 
         self.status = ttk.Label(self, text='Open this page to load mods.', foreground=theme.MUTED, padding=(16, 8))
@@ -908,42 +905,55 @@ class Browser(ttk.Frame):
         shell = theme.RoundCard(self.cards, radius=20)
         box = shell.inner
         self._thumb_slot(box, card, gen, 150)
-        ttk.Label(box, text=card['name'], style='CardTitle.TLabel', wraplength=280, justify='left').pack(
-            anchor='w', pady=(8, 0))
-        ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        title = ttk.Label(box, text=card['name'], style='CardTitle.TLabel', justify='left')
+        title.pack(anchor='w', pady=(8, 0))
+        author = ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel', justify='left')
+        author.pack(anchor='w')
+        labels = [title, author]
         if card['version']:
-            ttk.Label(box, text=card['version'], style='CardMuted.TLabel').pack(anchor='w')
+            ver = ttk.Label(box, text=card['version'], style='CardMuted.TLabel', justify='left')
+            ver.pack(anchor='w')
+            labels.append(ver)
         stats = theme.StatsRow(box)
         stats.pack(fill='x', pady=(4, 0))
         stats.show(card)
         self._stat_labels[card['id']] = stats
         if card.get('description'):
-            ttk.Label(box, text=card['description'], style='CardMuted.TLabel', wraplength=300,
-                      justify='left').pack(anchor='w', pady=(6, 0))
+            blurb = ttk.Label(box, text=card['description'], style='CardMuted.TLabel', justify='left')
+            blurb.pack(anchor='w', pady=(6, 0))
+            labels.append(blurb)
         if card['rated']:
-            ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel').pack(anchor='w', pady=(2, 0))
-        rowb = ttk.Frame(box, style='Card.TFrame')
+            warn = ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel', justify='left')
+            warn.pack(anchor='w', pady=(2, 0))
+            labels.append(warn)
+        rowb = theme.EvenRow(box, gap=6, style='Card.TFrame')
         rowb.pack(fill='x', pady=(8, 0))
-        theme.PillButton(rowb, text='View mod', primary=True, command=lambda c=card: self.view_mod(c)).pack(
-            side='left', padx=(0, 6))
-        theme.PillButton(rowb, text='Mod page', fill=theme.mix(theme.PANEL, theme.SELECT, 0.4),
-                         command=lambda c=card: self.open_url(c['url'])).pack(side='left')
+        theme.pill(rowb, 'View mod', command=lambda c=card: self.view_mod(c), canvas_bg=theme.PANEL)
+        theme.pill(rowb, 'Mod page', command=lambda c=card: self.open_url(c['url']), kind=2,
+                  canvas_bg=theme.PANEL)
+        theme.watch_wrap(box, labels)
 
     def _add_grid_card(self, card, gen):
         shell = theme.RoundCard(self.cards, radius=22)
         box = shell.inner
         self._thumb_slot(box, card, gen, 170)
-        ttk.Label(box, text=card['name'], style='CardTitle.TLabel', wraplength=220, justify='left').pack(
-            anchor='w', pady=(8, 0))
-        ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        title = ttk.Label(box, text=card['name'], style='CardTitle.TLabel', justify='left')
+        title.pack(anchor='w', pady=(8, 0))
+        author = ttk.Label(box, text=f"by {card['author']}", style='CardMuted.TLabel', justify='left')
+        author.pack(anchor='w')
+        labels = [title, author]
         stats = theme.StatsRow(box)
         stats.pack(fill='x', pady=(4, 0))
         stats.show(card)
         self._stat_labels[card['id']] = stats
         if card['rated']:
-            ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel').pack(anchor='w')
-        theme.PillButton(box, text='Download', primary=True, command=lambda c=card: self.view_mod(c)).pack(
-            anchor='w', pady=(8, 0))
+            warn = ttk.Label(box, text='Has a content rating', style='CardWarn.TLabel', justify='left')
+            warn.pack(anchor='w')
+            labels.append(warn)
+        rowb = theme.EvenRow(box, gap=6, style='Card.TFrame')
+        rowb.pack(fill='x', pady=(8, 0))
+        theme.pill(rowb, 'Download', command=lambda c=card: self.view_mod(c), canvas_bg=theme.PANEL)
+        theme.watch_wrap(box, labels)
 
     def _show_featured(self):
         for w in self.featured_box.winfo_children():
@@ -962,16 +972,20 @@ class Browser(ttk.Frame):
         shell.pack(fill='x', padx=6, pady=(4, 8))
         row = shell.inner
         self._thumb_slot(row, card, self._gen, 140)
-        ttk.Label(row, text=card['name'], style='CardTitle.TLabel').pack(anchor='w', pady=(8, 0))
-        ttk.Label(row, text=f"by {card['author']}", style='CardMuted.TLabel').pack(anchor='w')
+        title = ttk.Label(row, text=card['name'], style='CardTitle.TLabel', justify='left')
+        title.pack(anchor='w', pady=(8, 0))
+        author = ttk.Label(row, text=f"by {card['author']}", style='CardMuted.TLabel', justify='left')
+        author.pack(anchor='w')
         stats = theme.StatsRow(row)
         stats.pack(fill='x', pady=(4, 6))
         stats.show(card)
         self._featured_stats = stats
         if card['downloads'] is None:
             self._load_counts([card['id']], self._gen)
-        theme.PillButton(row, text='View mod', primary=True, command=lambda c=card: self.view_mod(c)).pack(
-            anchor='w')
+        actions = theme.EvenRow(row, gap=6, style='Card.TFrame')
+        actions.pack(fill='x')
+        theme.pill(actions, 'View mod', command=lambda c=card: self.view_mod(c), canvas_bg=theme.PANEL)
+        theme.watch_wrap(row, [title, author])
         nav = ttk.Frame(self.featured_box)
         nav.pack(anchor='w', padx=8)
         theme.PillButton(nav, text='Previous', command=lambda: self._move_featured(-1),

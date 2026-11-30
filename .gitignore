@@ -35,6 +35,7 @@
 !longshot_launch.py
 !test_gamebanana.py
 !test_longshot_launch.py
+!test_layout.py
 !make_share_zip.py
 !Link Toolbox.bat
 !Mod Loader.bat

@@ -252,51 +252,50 @@ class Toolbox:
         inner = ttk.Frame(banner, style='Banner.TFrame', padding=(16, 14))
         inner.pack(fill='x', padx=1, pady=1)
         text = ttk.Frame(inner, style='Banner.TFrame')
-        text.pack(side='left', fill='x', expand=True)
+        text.pack(fill='x')
         self.banner_title = ttk.Label(text, text='Ocarina of Time', style='BannerTitle.TLabel')
         self.banner_title.pack(anchor='w')
         self.banner_sub = ttk.Label(text, text='', style='BannerSub.TLabel')
         self.banner_sub.pack(anchor='w', pady=(2, 0))
-        actions = ttk.Frame(inner, style='Banner.TFrame')
-        actions.pack(side='right')
-        self.switch_btn = theme.PillButton(actions, text='Switch game version',
-                                           fill=theme.mix(theme.PANEL, theme.SELECT, 0.4),
-                                           canvas_bg=theme.PANEL, command=self.pick_game_version)
-        self.switch_btn.pack(side='right', padx=(8, 0))
-        self.launch_btn = theme.PillButton(actions, text='Open Longshot Launcher',
-                                           fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
-                                           canvas_bg=theme.PANEL, command=self.open_longshot_launcher)
-        self.launch_btn.pack(side='right', padx=(8, 0))
-        self.home_play = theme.PillButton(actions, text='Play', primary=True, canvas_bg=theme.PANEL,
-                                          command=self.home_play_go)
-        self.home_play.pack(side='right', padx=(8, 0))
+        actions = theme.FlowBar(inner, style='Banner.TFrame')
+        actions.pack(fill='x', pady=(10, 0))
+        self.home_play = theme.pill(actions, 'Play', command=self.home_play_go, canvas_bg=theme.PANEL)
+        self.launch_btn = theme.pill(actions, 'Open Longshot Launcher', command=self.open_longshot_launcher,
+                                    kind=2, canvas_bg=theme.PANEL)
+        self.switch_btn = theme.pill(actions, 'Switch game version', command=self.pick_game_version,
+                                    kind=3, canvas_bg=theme.PANEL)
         self.home_play.bind('<Button-1>', lambda _e: self.home_play_why(), add='+')
-        self.launch_hint = ttk.Label(page, text='', foreground=theme.MUTED)
+        self.launch_hint = ttk.Label(page, text='', foreground=theme.MUTED, wraplength=720, justify='left')
         self.launch_hint.pack(anchor='w', padx=18, pady=(4, 0))
         self.follow_launcher = tk.BooleanVar(value=nxsave.load_settings().get('follow_launcher', True) != 'off')
         ttk.Checkbutton(page, text='Switch to the build picked in the Longshot Launcher',
                         variable=self.follow_launcher, command=self._save_follow_launcher).pack(
             anchor='w', padx=18)
-        self.update_row = ttk.Frame(page)
+        self.update_row = theme.FlowBar(page)
         self.update_note = ttk.Label(self.update_row, text='', foreground=theme.GOLD)
-        self.update_note.pack(side='left')
-        theme.PillButton(self.update_row, text='Open Longshot Launcher', primary=True,
-                         command=self.open_longshot_launcher).pack(side='left', padx=(8, 0))
+        theme.pill(self.update_row, 'Open Longshot Launcher', command=self.open_longshot_launcher)
         self.home_why = ttk.Label(page, text='', foreground=theme.MUTED, wraplength=720, justify='left')
         self.home_why.pack(anchor='w', padx=18, pady=(4, 0))
 
         cards = ttk.Frame(page)
         cards.pack(fill='x', padx=16, pady=(14, 0))
         self.stat_labels = {}
-        for i, (key, title) in enumerate((('installed', 'Installed mods'), ('enabled', 'Turned on'),
-                                          ('conflict', 'With conflicts'))):
-            card = ttk.Frame(cards, style='Card.TFrame', padding=(12, 10))
-            card.grid(row=0, column=i, sticky='nsew', padx=(0 if i == 0 else 8, 0))
-            cards.columnconfigure(i, weight=1)
-            ttk.Label(card, text=title, style='CardMuted.TLabel').pack(anchor='w')
-            num = ttk.Label(card, text='0', style='CardValue.TLabel')
+        self._home_cards = []
+        for key, title in (('installed', 'Installed mods'), ('enabled', 'Turned on'), ('conflict', 'With conflicts')):
+            shell = theme.RoundCard(cards, radius=16)
+            self._home_cards.append(shell)
+            ttk.Label(shell.inner, text=title, style='CardMuted.TLabel').pack(anchor='w')
+            num = ttk.Label(shell.inner, text='0', style='CardValue.TLabel')
             num.pack(anchor='w')
             self.stat_labels[key] = num
+
+        def reflow_cards(event):
+            cols = 1 if event.width < 560 else 3
+            for i, shell in enumerate(self._home_cards):
+                shell.grid(row=i // cols, column=i % cols, sticky='nsew', padx=4, pady=4)
+            for c in range(3):
+                cards.columnconfigure(c, weight=1 if c < cols else 0)
+        cards.bind('<Configure>', reflow_cards)
 
         ttk.Label(page, text='Your mods', font=(theme.FAMILY, 11, 'bold')).pack(anchor='w', padx=16, pady=(16, 4))
         ttk.Label(page, text='Click On to turn a mod on or off. Press Save on My Mods to keep it.',
@@ -516,7 +515,7 @@ class Toolbox:
                 return
             if rel:
                 self.update_note.configure(text=f"A newer Longshot is out ({rel['tag']}). The launcher can update it.")
-                self.update_row.pack(anchor='w', padx=18, pady=(4, 0), before=self.home_why)
+                self.update_row.pack(fill='x', padx=18, pady=(4, 0), before=self.home_why)
         box = __import__('queue').Queue()
         threading.Thread(target=lambda: box.put(work()), daemon=True).start()
         self.root.after(400, done)
@@ -687,8 +686,7 @@ class Toolbox:
 
     # -- the Folders tab: where the mods and the saves are, when not the usual places
     def make_folders_tab(self):
-        tab = ttk.Frame(self.book, padding=16)
-        tab.columnconfigure(1, weight=1)
+        outer, tab = theme.scroll_frame(self.book)
         settings = nxsave.load_settings()
         self.game_var = tk.StringVar(value=settings.get('game_dir', ''))
         self.mods_var = tk.StringVar(value=settings.get('mods_dir', ''))
@@ -701,15 +699,35 @@ class Toolbox:
                  'The folder of mod folders the Mods tab lists and switches on and off.'),
                 ('Saves folder', self.save_var, nxsave.default_saves(),
                  "A save's own folder (the one with slot_01, slot_02...), or a folder of those: the latest is used."))
-        # every game folder found (Triforce, Longshot...): pick one to use it, its mods and its saves
-        ttk.Label(tab, text='Games found', font=(theme.FAMILY, 10, 'bold')).grid(row=0, column=0, sticky='w')
+        wrapped = []
+
+        def remember_wrap(label):
+            label.configure(wraplength=640)
+            wrapped.append(label)
+            return label
+
+        def fit_wrap(event):
+            if event.width < 80:
+                return
+            width = max(160, event.width - 28)
+            for label in wrapped:
+                try:
+                    label.configure(wraplength=width)
+                except tk.TclError:
+                    pass
+        tab.bind('<Configure>', fit_wrap, add='+')
+
+        games, body = theme.section(tab, 'Games found')
+        games.pack(fill='x')
         self.found_var = tk.StringVar()
-        box = self.found_box = ttk.Combobox(tab, textvariable=self.found_var, state='readonly')
-        box.grid(row=0, column=1, columnspan=2, sticky='ew', padx=8)
+        box = self.found_box = ttk.Combobox(body, textvariable=self.found_var, state='readonly')
+        box.pack(fill='x')
         box.bind('<<ComboboxSelected>>', lambda _e: self.pick_found(box.current()))
-        self.forget_btn = ttk.Button(tab, text='Forget', command=self.forget_found, state='disabled')
-        self.forget_btn.grid(row=0, column=3, padx=(6, 0))
-        ttk.Button(tab, text='Find games', command=self.find_games).grid(row=0, column=4, padx=(6, 0))
+        found_bar = theme.FlowBar(body, style='Card.TFrame')
+        found_bar.pack(fill='x', pady=(8, 0))
+        theme.pill(found_bar, 'Find games', command=self.find_games, canvas_bg=theme.PANEL)
+        self.forget_btn = theme.pill(found_bar, 'Forget', command=self.forget_found, kind=3,
+                                    state='disabled', canvas_bg=theme.PANEL)
         self.fill_found()
         now = os.path.normcase(str(self.game_at_start.resolve())) if self.game_at_start.exists() else ''
         self.app_at_start = nxsave.app_of(self.game_at_start)
@@ -719,80 +737,76 @@ class Toolbox:
                 box.current(i)
         hint = ('Pick one to play that game: the Game folder below is set to it, and its mods and saves are used.'
                 if len(self.found) > 1 else 'Only one game folder was found. Another one can be picked below.')
-        ttk.Label(tab, text=f'{hint}  (In use now: {nxsave.app_of(self.game_at_start)}.)',
-                  foreground=theme.MUTED).grid(row=1, column=1, columnspan=3, sticky='w', padx=8)
-        ttk.Separator(tab).grid(row=2, column=0, columnspan=4, sticky='ew', pady=(12, 0))
-        r = 3
+        remember_wrap(ttk.Label(body, text=f'{hint}  (In use now: {nxsave.app_of(self.game_at_start)}.)',
+                                style='CardMuted.TLabel', justify='left')).pack(anchor='w', pady=(8, 0))
+
+        paths, path_body = theme.section(tab, 'Folders')
+        paths.pack(fill='x', pady=(12, 0))
         for label, var, default, hint in rows:
-            ttk.Label(tab, text=label, font=(theme.FAMILY, 10, 'bold')).grid(row=r, column=0, sticky='w', pady=(10, 0))
-            ttk.Entry(tab, textvariable=var).grid(row=r, column=1, sticky='ew', padx=8, pady=(10, 0))
-            ttk.Button(tab, text='Browse...', command=lambda v=var, d=default: self.browse(v, d)).grid(
-                row=r, column=2, pady=(10, 0))
-            ttk.Button(tab, text='Default', command=lambda v=var: v.set('')).grid(row=r, column=3, padx=(6, 0),
-                                                                                    pady=(10, 0))
-            ttk.Label(tab, text=f'{hint}\nEmpty: the default, {default}', foreground=theme.MUTED).grid(
-                row=r + 1, column=1, columnspan=3, sticky='w', padx=8)
-            r += 2
+            ttk.Label(path_body, text=label, style='CardTitle.TLabel').pack(anchor='w', pady=(8, 0))
+            ttk.Entry(path_body, textvariable=var).pack(fill='x', pady=(4, 0))
+            row = theme.FlowBar(path_body, style='Card.TFrame')
+            row.pack(fill='x', pady=(6, 0))
+            theme.pill(row, 'Browse...', command=lambda v=var, d=default: self.browse(v, d), kind=1,
+                      canvas_bg=theme.PANEL)
+            theme.pill(row, 'Default', command=lambda v=var: v.set(''), kind=2, canvas_bg=theme.PANEL)
+            remember_wrap(ttk.Label(path_body, text=f'{hint}\nEmpty: the default, {default}',
+                                    style='CardMuted.TLabel', justify='left')).pack(anchor='w', pady=(4, 0))
         self.keep_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(tab, text='Keep the game, mods and saves folders I fill in here as choices (in Games found, '
-                                  'and in the Mods and Save editor Game lists)', variable=self.keep_var).grid(
-            row=r, column=0, columnspan=4, sticky='w', pady=(14, 0))
-        r += 1
-        self.kept_box = ttk.LabelFrame(tab, text='Kept choices', padding=(10, 4))
-        self.kept_box.grid(row=r, column=0, columnspan=4, sticky='ew', pady=(10, 0))
+        ttk.Checkbutton(path_body, text='Keep the game, mods and saves folders I fill in here as choices (in Games '
+                        'found, and in the Mods and Save editor Game lists)', variable=self.keep_var).pack(
+            anchor='w', pady=(12, 0))
+
+        kept, self.kept_box = theme.section(tab, 'Kept choices')
+        kept.pack(fill='x', pady=(12, 0))
         self.kept_box.columnconfigure(1, weight=1)
         self.fill_kept()
-        r += 1
-        # Longshot builds: each one has its own folder (and its own mods folder)
-        lb = ttk.LabelFrame(tab, text='Builds (Triforce, Longshot, NX2navi, any app)', padding=(10, 4))
-        lb.grid(row=r, column=0, columnspan=4, sticky='ew', pady=(10, 0))
-        lb.columnconfigure(1, weight=1)
+
+        builds, lb = theme.section(tab, 'Builds (Triforce, Longshot, NX2navi, any app)')
+        builds.pack(fill='x', pady=(12, 0))
         self.carry_var = tk.BooleanVar(value=nxsave.load_settings().get('carry_mods') is True)
         ttk.Checkbutton(lb, text='Bring my mods to new builds without asking (when the toolbox finds a newer build of '
-                                 'the app you use, it copies the mods across and switches to it)', variable=self.carry_var,
+                        'the app you use, it copies the mods across and switches to it)', variable=self.carry_var,
                         command=lambda: nxsave.save_settings({**nxsave.load_settings(),
                                                               'carry_mods': True if self.carry_var.get() else 'off'})
-                        ).grid(row=0, column=0, columnspan=3, sticky='w')
-        ttk.Label(lb, text='Shared mods folder').grid(row=1, column=0, sticky='w', pady=(6, 0))
-        self.shared_label = ttk.Label(lb, text='', foreground=theme.SOFT, wraplength=560, justify='left')
-        self.shared_label.grid(row=1, column=1, sticky='w', padx=8, pady=(6, 0))
-        sb = ttk.Frame(lb)
-        sb.grid(row=1, column=2, sticky='e', pady=(6, 0))
-        self.share_btn = ttk.Button(sb, text='Use one shared mods folder...', command=self.share_mods)
-        self.share_btn.pack(side='left')
-        self.unshare_btn = ttk.Button(sb, text='Stop sharing', command=self.unshare_mods)
-        self.unshare_btn.pack(side='left', padx=(6, 0))
-        # one "user" folder (the saves) for Triforce and Longshot
-        ttk.Label(lb, text='Shared saves').grid(row=2, column=0, sticky='w', pady=(8, 0))
-        self.saves_label = ttk.Label(lb, text='', foreground=theme.SOFT, wraplength=560, justify='left')
-        self.saves_label.grid(row=2, column=1, sticky='w', padx=8, pady=(8, 0))
-        ss = ttk.Frame(lb)
-        ss.grid(row=2, column=2, sticky='e', pady=(8, 0))
-        self.share_saves_btn = ttk.Button(ss, text='Use one shared saves folder...', command=self.share_saves)
-        self.share_saves_btn.pack(side='left')
-        self.unshare_saves_btn = ttk.Button(ss, text='Stop sharing', command=self.unshare_saves)
-        self.unshare_saves_btn.pack(side='left', padx=(6, 0))
+                        ).pack(anchor='w')
+        ttk.Label(lb, text='Shared mods folder', style='CardTitle.TLabel').pack(anchor='w', pady=(10, 0))
+        self.shared_label = remember_wrap(ttk.Label(lb, text='', style='CardMuted.TLabel', justify='left'))
+        self.shared_label.pack(anchor='w', pady=(2, 0))
+        share_mods = theme.FlowBar(lb, style='Card.TFrame')
+        share_mods.pack(fill='x', pady=(6, 0))
+        self.share_btn = theme.pill(share_mods, 'Use one shared mods folder...', command=self.share_mods,
+                                   canvas_bg=theme.PANEL)
+        self.unshare_btn = theme.pill(share_mods, 'Stop sharing', command=self.unshare_mods, kind=3,
+                                     canvas_bg=theme.PANEL)
+        ttk.Label(lb, text='Shared saves', style='CardTitle.TLabel').pack(anchor='w', pady=(12, 0))
+        self.saves_label = remember_wrap(ttk.Label(lb, text='', style='CardMuted.TLabel', justify='left'))
+        self.saves_label.pack(anchor='w', pady=(2, 0))
+        share_saves = theme.FlowBar(lb, style='Card.TFrame')
+        share_saves.pack(fill='x', pady=(6, 0))
+        self.share_saves_btn = theme.pill(share_saves, 'Use one shared saves folder...', command=self.share_saves,
+                                         kind=1, canvas_bg=theme.PANEL)
+        self.unshare_saves_btn = theme.pill(share_saves, 'Stop sharing', command=self.unshare_saves, kind=3,
+                                           canvas_bg=theme.PANEL)
         self.show_shared()
-        r += 1
-        ttk.Label(tab, text='Triforce and Longshot only load mods from the mods folder in the game folder '
-                            f'({mod_loader.DEFAULT_MODS}). Mods kept anywhere else can be switched here but '
-                            'the game will not see them, unless that folder is next to another game program '
-                            '(then Save and play starts that one).',
-                  foreground=theme.WARN, wraplength=760, justify='left').grid(row=r, column=0, columnspan=4,
-                                                                              sticky='w', pady=(18, 0))
-        bar = ttk.Frame(tab)
-        bar.grid(row=r + 1, column=0, columnspan=4, sticky='e', pady=(18, 0))
+
+        remember_wrap(ttk.Label(
+            tab, text='Triforce and Longshot only load mods from the mods folder in the game folder '
+            f'({mod_loader.DEFAULT_MODS}). Mods kept anywhere else can be switched here but '
+            'the game will not see them, unless that folder is next to another game program '
+            '(then Save and play starts that one).',
+            foreground=theme.WARN, justify='left')).pack(anchor='w', pady=(16, 0))
+        bar = theme.FlowBar(tab)
+        bar.pack(fill='x', pady=(14, 4))
         self.folders_status = ttk.Label(bar, text='', foreground=theme.SOFT)
-        self.folders_status.pack(side='left', padx=(0, 12))
-        ttk.Button(bar, text='Apply', command=self.apply_folders).pack(side='left')
-        return tab
+        theme.pill(bar, 'Apply', command=self.apply_folders)
+        return outer
 
     # -- the Look tab: the theme, the accent colour and each tab's colour
     # -- the Updates tab: this copy's version, the newest on GitHub, and updating to it
     def make_updates_tab(self):
         import queue
-        tab = ttk.Frame(self.book, padding=16)
-        tab.columnconfigure(0, weight=1)
+        outer, tab = theme.scroll_frame(self.book)
         kind = 'development copy'
         if os.name == 'nt' and not (updater.APP / '.git').exists():
             try:
@@ -802,44 +816,38 @@ class Toolbox:
                 kind = 'portable'
         elif os.name != 'nt':
             kind = 'Linux'
-        ttk.Label(tab, text=f"{nxsave.APP_NAME} {nxsave.VERSION}   ({kind})", font=(theme.FAMILY, 12, 'bold')).grid(
-            row=0, column=0, sticky='w')
-        self.update_status = ttk.Label(tab, text='Not checked yet.', foreground=theme.SOFT, wraplength=900,
-                                       justify='left')
-        self.update_status.grid(row=1, column=0, sticky='w', pady=(6, 0))
-        bar = ttk.Frame(tab)
-        bar.grid(row=2, column=0, sticky='w', pady=(12, 0))
-        self.check_btn = ttk.Button(bar, text='Check for updates', command=self.check_updates)
-        self.check_btn.pack(side='left')
-        self.update_btn = ttk.Button(bar, text='Update now', command=self.update_now, state='disabled')
-        self.update_btn.pack(side='left', padx=(8, 0))
-        ttk.Button(bar, text='Release page', command=lambda: __import__('webbrowser').open(
-            self.newest.get('page') or f'https://github.com/{updater.REPO}/releases')).pack(side='left', padx=(8, 0))
-        ttk.Button(bar, text='Support me (Venmo)', command=lambda: __import__('webbrowser').open(SUPPORT_URL)).pack(
-            side='left', padx=(8, 0))
+        card, body = theme.section(tab, f'{nxsave.APP_NAME} {nxsave.VERSION}')
+        card.pack(fill='x')
+        ttk.Label(body, text=kind, style='CardMuted.TLabel').pack(anchor='w')
+        self.update_status = ttk.Label(body, text='Not checked yet.', style='CardMuted.TLabel', justify='left')
+        self.update_status.pack(anchor='w', pady=(6, 0))
+        bar = theme.FlowBar(body, style='Card.TFrame')
+        bar.pack(fill='x', pady=(10, 0))
+        self.check_btn = theme.pill(bar, 'Check for updates', command=self.check_updates, canvas_bg=theme.PANEL)
+        self.update_btn = theme.pill(bar, 'Update now', command=self.update_now, kind=1, state='disabled',
+                                    canvas_bg=theme.PANEL)
+        theme.pill(bar, 'Release page', command=lambda: __import__('webbrowser').open(
+            self.newest.get('page') or f'https://github.com/{updater.REPO}/releases'), kind=2, canvas_bg=theme.PANEL)
+        theme.pill(bar, 'Support me (Venmo)', command=lambda: __import__('webbrowser').open(SUPPORT_URL), kind=3,
+                  canvas_bg=theme.PANEL)
         self.auto_check = tk.BooleanVar(value=nxsave.load_settings().get('check_updates', True))
-        ttk.Checkbutton(tab, text='Check for updates when the toolbox opens', variable=self.auto_check,
+        ttk.Checkbutton(body, text='Check for updates when the toolbox opens', variable=self.auto_check,
                         command=lambda: nxsave.save_settings({**nxsave.load_settings(),
-                                                              'check_updates': self.auto_check.get() or 'off'})).grid(
-            row=3, column=0, sticky='w', pady=(10, 0))
-        self.update_bar = ttk.Progressbar(tab, mode='determinate', maximum=100)
-        self.update_bar.grid(row=4, column=0, sticky='ew', pady=(12, 0))
-        self.update_bar.grid_remove()
-        ttk.Label(tab, text='What\'s new', font=(theme.FAMILY, 10, 'bold')).grid(row=5, column=0, sticky='w',
-                                                                                pady=(14, 4))
+                                                              'check_updates': self.auto_check.get() or 'off'})).pack(
+            anchor='w', pady=(10, 0))
+        self.update_bar = ttk.Progressbar(body, mode='determinate', maximum=100)
+        self.update_bar.pack(fill='x', pady=(12, 0))
+        self.update_bar.pack_forget()
+        ttk.Label(tab, text='What\'s new', font=(theme.FAMILY, 10, 'bold')).pack(anchor='w', pady=(14, 4))
         self.update_notes = tk.Text(tab, height=14, wrap='word', relief='flat', padx=8, pady=6, font=theme.FONT)
-        self.update_notes.grid(row=6, column=0, sticky='nsew')
-        tab.rowconfigure(6, weight=1)
+        self.update_notes.pack(fill='x')
         self.update_notes.insert('1.0', 'The newest release\'s notes show here once checked.')
         self.update_notes.configure(state='disabled')
         why = updater.can_update()
-        ttk.Label(tab, text=why or 'Update now downloads the Windows download from GitHub, closes the toolbox, puts '
-                  'the new version in and opens it again. Your settings, backups, names lists and icon are kept.',
-                  foreground=theme.MUTED, wraplength=900, justify='left').grid(row=7, column=0, sticky='w',
-                                                                               pady=(10, 0))
-        # uninstalling (an installed copy only: the one Install Link Toolbox.bat put in place)
-        row = ttk.Frame(tab)
-        row.grid(row=8, column=0, sticky='w', pady=(14, 0))
+        note = ttk.Label(tab, text=why or 'Update now downloads the Windows download from GitHub, closes the toolbox, '
+                         'puts the new version in and opens it again. Your settings, backups, names lists and icon '
+                         'are kept.', foreground=theme.MUTED, justify='left', wraplength=640)
+        note.pack(anchor='w', pady=(10, 0))
         mine = False
         if os.name == 'nt':
             try:
@@ -847,24 +855,37 @@ class Toolbox:
                 mine = install.is_installed_copy()
             except Exception:
                 pass
+        row = theme.FlowBar(tab)
+        row.pack(fill='x', pady=(14, 0))
         if mine or kind != 'portable':
-            ttk.Button(row, text=f"Uninstall {nxsave.APP_NAME} (this app)...", command=self.uninstall,
-                       state='normal' if mine else 'disabled').pack(side='left')
-            ttk.Label(row, text=(f"Removes only the {nxsave.APP_NAME} app: its folder, shortcuts and Windows Settings > "
-                                 'Apps entry. The game, your game saves and your mods are not touched. It asks first.')
-                      if mine else 'Uninstalling is for the installed app.',
-                      foreground=theme.MUTED, wraplength=640, justify='left').pack(side='left', padx=(10, 0))
-        else:                          # (portable: installing is the recommended way, and brings this copy's settings)
-            ttk.Button(row, text='Install as an app (recommended)...', command=self.install_app).pack(side='left')
-            ttk.Label(row, text=f"This is the portable {nxsave.APP_NAME}. It updates here too, but a new download starts "
+            theme.pill(row, f'Uninstall {nxsave.APP_NAME} (this app)...', command=self.uninstall, kind=3,
+                      state='normal' if mine else 'disabled')
+            detail = (f"Removes only the {nxsave.APP_NAME} app: its folder, shortcuts and Windows Settings > "
+                      'Apps entry. The game, your game saves and your mods are not touched. It asks first.') \
+                if mine else 'Uninstalling is for the installed app.'
+        else:
+            theme.pill(row, 'Install as an app (recommended)...', command=self.install_app, kind=1)
+            detail = (f"This is the portable {nxsave.APP_NAME}. It updates here too, but a new download starts "
                       'from scratch. Installed, it stays in one place and keeps your settings (game, folders, shared '
                       'builds, look) through every update. Your settings and backups from this copy come along. To '
-                      'remove the portable copy, delete its folder.',
-                      foreground=theme.MUTED, wraplength=640, justify='left').pack(side='left', padx=(10, 0))
+                      'remove the portable copy, delete its folder.')
+        detail_label = ttk.Label(tab, text=detail, foreground=theme.MUTED, justify='left', wraplength=640)
+        detail_label.pack(anchor='w', pady=(8, 0))
+
+        def fit_notes(event):
+            if event.width < 80:
+                return
+            width = max(160, event.width - 24)
+            for label in (self.update_status, note, detail_label):
+                try:
+                    label.configure(wraplength=width)
+                except tk.TclError:
+                    pass
+        tab.bind('<Configure>', fit_notes, add='+')
         self.newest = {}
         self.update_q = queue.Queue()
         self.root.after(200, self.poll_updates)
-        return tab
+        return outer
 
     def check_updates(self, quiet=False):
         """Asks GitHub for the newest release (on another thread: the window stays usable)."""
@@ -956,7 +977,7 @@ class Toolbox:
             return
         import threading
         self.update_btn['state'] = self.check_btn['state'] = 'disabled'
-        self.update_bar.grid()
+        self.update_bar.pack(fill='x', pady=(12, 0))
         self.update_status['text'] = f"Downloading {rel['version']}..."
 
         def work():
@@ -969,56 +990,65 @@ class Toolbox:
         threading.Thread(target=work, daemon=True).start()
 
     def make_look_tab(self):
-        tab = ttk.Frame(self.book, padding=16)
+        outer, tab = theme.scroll_frame(self.book)
         t = nxsave.load_settings().get('theme') or {}
         self.look_preset = tk.StringVar(value=theme.PRESET)
         self.look_accent = t.get('accent') or theme.DEFAULT_ACCENT
         self.look_tabs = dict(theme.TAB_COLORS)
         self.swatches = {}
 
-        top = ttk.LabelFrame(tab, text='Theme', padding=(12, 8))
+        top, top_body = theme.section(tab, 'Theme')
         top.pack(fill='x')
-        ttk.Label(top, text='Colours').grid(row=0, column=0, sticky='w')
-        box = ttk.Combobox(top, textvariable=self.look_preset, values=list(theme.PRESETS), state='readonly',
+        theme_row = theme.FlowBar(top_body, style='Card.TFrame')
+        theme_row.pack(fill='x')
+        ttk.Label(theme_row, text='Colours', style='Card.TLabel')
+        box = ttk.Combobox(theme_row, textvariable=self.look_preset, values=list(theme.PRESETS), state='readonly',
                            width=20)
-        box.grid(row=0, column=1, sticky='w', padx=(10, 0), pady=3)
         box.bind('<<ComboboxSelected>>', lambda _e: self.apply_look())
-        ttk.Label(top, text='Accent').grid(row=1, column=0, sticky='w')
-        self.swatch(top, 1, 'accent', lambda: self.look_accent)
-        ttk.Label(top, text='headings, box titles, the buttons\' focus', foreground=theme.MUTED).grid(
-            row=1, column=4, sticky='w', padx=(10, 0))
+        accent = theme.FlowBar(top_body, style='Card.TFrame')
+        accent.pack(fill='x', pady=(8, 0))
+        ttk.Label(accent, text='Accent', style='Card.TLabel')
+        self.swatch(accent, 'accent', lambda: self.look_accent)
+        ttk.Label(accent, text='headings, box titles, the buttons\' focus', style='CardMuted.TLabel')
 
-        tabs = ttk.LabelFrame(tab, text='Tab colours', padding=(12, 8))
-        tabs.pack(fill='x', pady=(12, 0))
+        colours, colours_body = theme.section(tab, 'Tab colours')
+        colours.pack(fill='x', pady=(12, 0))
         groups = (('Pages', ('Home', 'My Mods', 'GameBanana', 'Save editor', 'Settings')),
                   ('Settings', ('Folders', 'Look', 'Updates')),
                   ('Save editor', ('Stats', 'Inventory', 'Progress', 'All entries')))
-        for c, (title, names) in enumerate(groups):
-            ttk.Label(tabs, text=title, foreground=theme.MUTED).grid(row=0, column=c * 5, sticky='w', pady=(0, 4))
-            for r, name in enumerate(names, 1):
-                ttk.Label(tabs, text=name).grid(row=r, column=c * 5, sticky='w', padx=(0, 10))
-                self.swatch(tabs, r, name, lambda n=name: self.look_tabs[n], col=c * 5 + 1)
-            tabs.columnconfigure(c * 5 + 4, minsize=60)
+        for title, names in groups:
+            ttk.Label(colours_body, text=title, style='CardMuted.TLabel').pack(anchor='w', pady=(8, 2))
+            for name in names:
+                row = theme.FlowBar(colours_body, style='Card.TFrame')
+                row.pack(fill='x')
+                ttk.Label(row, text=name, style='Card.TLabel', width=14)
+                self.swatch(row, name, lambda n=name: self.look_tabs[n])
 
         self.make_icon_box(tab)
 
-        bar = ttk.Frame(tab)
+        bar = theme.FlowBar(tab)
         bar.pack(fill='x', pady=(16, 0))
-        ttk.Button(bar, text='Everything back to default', command=self.reset_look).pack(side='left')
+        theme.pill(bar, 'Everything back to default', command=self.reset_look, kind=3)
         self.look_status = ttk.Label(bar, text='Changes show at once. A few hint texts take the new colours when '
-                                               'the toolbox opens again.', foreground=theme.MUTED)
-        self.look_status.pack(side='left', padx=(14, 0))
+                                      'the toolbox opens again.', foreground=theme.MUTED, justify='left',
+                                      wraplength=640)
         self.close_on_play = tk.BooleanVar(value=nxsave.load_settings().get('close_on_play') is True)
-        ttk.Checkbutton(tab, text='Close Link\'s Tool Box when Save and play starts the game', variable=self.close_on_play,
+        ttk.Checkbutton(tab, text='Close Link\'s Tool Box when Save and play starts the game',
+                        variable=self.close_on_play,
                         command=lambda: nxsave.save_settings({**nxsave.load_settings(),
                                                               'close_on_play': self.close_on_play.get()})).pack(
             anchor='w', pady=(14, 0))
-        return tab
+
+        def fit_look(event):
+            if event.width > 80:
+                self.look_status.configure(wraplength=max(160, event.width - 24))
+        tab.bind('<Configure>', fit_look, add='+')
+        return outer
 
     # -- the icon: drawn ones or a square of a save slot's picture; shortcuts that show it
     def make_icon_box(self, tab):
-        box = ttk.LabelFrame(tab, text='Icon', padding=(12, 8))
-        box.pack(fill='x', pady=(12, 0))
+        card, box = theme.section(tab, 'Icon')
+        card.pack(fill='x', pady=(12, 0))
         self.icon_preview = ttk.Label(box)
         self.icon_preview.grid(row=0, column=0, rowspan=6, sticky='nw', padx=(0, 16))
         self.icon_pixels = None
@@ -1045,17 +1075,16 @@ class Toolbox:
                   command=lambda _v: self.icon_kind.get() == 'slot' and self.soon_preview()).grid(
             row=r, column=2, sticky='w', padx=(6, 0))
         r += 1
-        buttons = ttk.Frame(box)
-        buttons.grid(row=r, column=1, columnspan=3, sticky='w', pady=(8, 0))
-        ttk.Button(buttons, text='Use this icon', command=self.use_icon).pack(side='left')
-        ttk.Button(buttons, text='Shortcut on the Desktop', command=lambda: self.shortcut(1)).pack(side='left',
-                                                                                                padx=(14, 0))
-        ttk.Button(buttons, text='Shortcut next to Link Toolbox.bat', command=lambda: self.shortcut(0)).pack(
-            side='left', padx=(6, 0))
-        ttk.Button(buttons, text='Play shortcut on the Desktop...', command=self.play_shortcut).pack(
-            side='left', padx=(14, 0))
+        buttons = theme.FlowBar(box, style='Card.TFrame')
+        buttons.grid(row=r, column=1, columnspan=3, sticky='ew', pady=(8, 0))
+        theme.pill(buttons, 'Use this icon', command=self.use_icon, canvas_bg=theme.PANEL)
+        theme.pill(buttons, 'Shortcut on the Desktop', command=lambda: self.shortcut(1), kind=1, canvas_bg=theme.PANEL)
+        theme.pill(buttons, 'Shortcut next to Link Toolbox.bat', command=lambda: self.shortcut(0), kind=2,
+                  canvas_bg=theme.PANEL)
+        theme.pill(buttons, 'Play shortcut on the Desktop...', command=self.play_shortcut, kind=3,
+                  canvas_bg=theme.PANEL)
         self.icon_status = ttk.Label(box, text='A .bat file cannot have an icon: start the toolbox from a shortcut '
-                                               'to see this one.', foreground=theme.MUTED)
+                                      'to see this one.', foreground=theme.MUTED, wraplength=520, justify='left')
         self.icon_status.grid(row=r + 1, column=1, columnspan=3, sticky='w', pady=(6, 0))
         self._icon_job = None
         self.show_icon_file()
@@ -1138,15 +1167,12 @@ class Toolbox:
         ok = icons.make_shortcut(lnk)
         self.icon_status['text'] = f'Shortcut made: {lnk}' if ok else f'The shortcut could not be made at {lnk}.'
 
-    def swatch(self, parent, row, key, get, col=1):
-        """A square of a colour, a Pick button and a Default button, in a row of a grid."""
+    def swatch(self, parent, key, get):
+        """A square of a colour, then Pick and Default. parent is a FlowBar, which wraps the row when it is narrow."""
         sw = tk.Label(parent, width=4, background=get(), relief='solid', borderwidth=1, cursor='hand2')
-        sw.grid(row=row, column=col, sticky='w', padx=(10, 6), pady=3)
-        sw.bind('<Button-1>', lambda _e: self.pick_color(key))
-        ttk.Button(parent, text='Pick...', command=lambda: self.pick_color(key)).grid(row=row, column=col + 1,
-                                                                                     sticky='w')
-        ttk.Button(parent, text='Default', command=lambda: self.default_color(key)).grid(row=row, column=col + 2,
-                                                                                        sticky='w', padx=(6, 0))
+        sw.bind('<Button-1>', lambda _e, k=key: self.pick_color(k))
+        theme.pill(parent, 'Pick...', command=lambda k=key: self.pick_color(k), kind=1, canvas_bg=theme.PANEL)
+        theme.pill(parent, 'Default', command=lambda k=key: self.default_color(k), kind=2, canvas_bg=theme.PANEL)
         self.swatches[key] = sw
 
     def pick_color(self, key):
@@ -1336,15 +1362,15 @@ class Toolbox:
                             value=i, variable=pick).pack(anchor='w', pady=2)
         ttk.Label(frm, text='NX2navi is left out: its profile folder holds another account and other data.',
                   foreground=theme.MUTED).pack(anchor='w', pady=(8, 0))
-        bar = ttk.Frame(frm)
+        bar = theme.FlowBar(frm)
         bar.pack(fill='x', pady=(12, 0))
         answer = {}
 
         def ok():
             answer['i'] = pick.get()
             win.destroy()
-        ttk.Button(bar, text='Cancel', command=win.destroy).pack(side='right')
-        ttk.Button(bar, text='Share the saves', command=ok).pack(side='right', padx=(0, 8))
+        theme.pill(bar, 'Share the saves', command=ok)
+        theme.pill(bar, 'Cancel', command=win.destroy, kind=3)
         theme.center(win, self.root)
         win.grab_set()
         self.root.wait_window(win)
@@ -1398,14 +1424,17 @@ class Toolbox:
         rows = [(kind, label, p) for kind, label in self.KEPT_KINDS for p in nxsave.remembered(kind)]
         if not rows:
             ttk.Label(self.kept_box, text='Nothing kept. Folders you fill in above (that were not found) are kept '
-                                          'here when you press Apply.', foreground=theme.MUTED).grid(sticky='w')
+                     'here when you press Apply.', style='CardMuted.TLabel', justify='left',
+                     wraplength=640).pack(anchor='w')
             return
-        for i, (kind, label, p) in enumerate(rows):
-            ttk.Label(self.kept_box, text=label, width=6, foreground=theme.GOLD).grid(row=i, column=0, sticky='w')
+        for kind, label, p in rows:
+            row = theme.FlowBar(self.kept_box, style='Card.TFrame')
+            row.pack(fill='x', pady=2)
+            ttk.Label(row, text=label, style='Card.TLabel', foreground=theme.GOLD)
             missing = '' if os.path.isdir(p) else '   (not there any more)'
-            ttk.Label(self.kept_box, text=p + missing).grid(row=i, column=1, sticky='w', padx=(6, 6))
-            ttk.Button(self.kept_box, text='Forget', command=lambda k=kind, q=p: self.forget_kept(k, q)).grid(
-                row=i, column=2, pady=1)
+            ttk.Label(row, text=p + missing, style='Card.TLabel')
+            theme.pill(row, 'Forget', command=lambda k=kind, q=p: self.forget_kept(k, q), kind=3,
+                      canvas_bg=theme.PANEL)
 
     def forget_kept(self, kind, path):
         nxsave.remember(kind, path, keep=False)

@@ -281,25 +281,54 @@ def apply(mods):
         pack_merge.refresh(MODS, [m.folder for m in on], log=lambda _s: None)
     finally:          # (the order list even when merging failed: the renamed folders must not load out of order)
         write_mods_list([m.folder for m in on])
-        sync_profile_patches([m.folder for m in on if m.patches])
+        sync_profile_patches([m.folder for m in on if m.patches], romfs=[m.folder for m in on])
     return [(m.name, new) for m, _t, new in temp]
 
 
 PROFILE_MARK = "Link's Tool Box"     # (mod.json's made_by: the profile mods the toolbox made, and may replace)
 
 
-def sync_profile_patches(folders, game=None):
+_PROTOCOL = {}
+
+
+def profile_romfs(game=None):
+    """The game plays its profile's mods folder (the builder sets HOS_MODS to <profile>\\mods: protocol 2, nightly-951
+    and later), not the build's own mods folder: the mods that are on must be there too."""
+    version = nxsave.launcher_version_of(Path(game or GAME))
+    if version is None:
+        return False
+    exe = version / 'Longshot.exe'
+    if exe not in _PROTOCOL:
+        import code_mods
+        _PROTOCOL[exe] = code_mods.builder_protocol(exe)
+    return _PROTOCOL[exe] >= 2
+
+
+def _drop_profile_mod(d):
+    """Removes a profile mod folder the toolbox made: its romfs link first (never the mod it points to)."""
+    if nxsave.is_link(d / 'romfs'):
+        nxsave.remove_link(d / 'romfs')
+    shutil.rmtree(d)
+
+
+def sync_profile_patches(folders, game=None, romfs=()):
     """A new-launcher build builds in only the code patches of its profile's manifest mods (<profile>\\mods\\<name>
     with mod.json), so each mod that is on and has patch files gets one there under its own folder name (the name
     exefs_patches.txt and mods.json use): mod.json and a copy of its exefs patch files. Longshot's builder then builds
     them in at the next build (Build game, or a start: it builds again by itself when they changed). The ones the
-    toolbox made earlier for mods now off or gone are taken out; mods the player put there are left alone."""
+    toolbox made earlier for mods now off or gone are taken out; mods the player put there are left alone.
+    romfs: the mods that are on; when the game plays the profile's mods folder (profile_romfs), each of them (and
+    ~Merged Packs, ~Size Table) gets one there too, its romfs a link to the mod's own (nothing copied)."""
     import json
     game = Path(game or GAME)
     profile = nxsave.longshot_profile(game)
     if not profile or not nxsave.profile_patches(game):
         return
     root = profile / 'mods'
+    linked = []
+    if romfs and profile_romfs(game):
+        linked = [f for f in list(romfs) + ['~Merged Packs', '~Size Table'] if (MODS / f / 'romfs').is_dir()]
+    folders = list(dict.fromkeys(list(folders) + linked))
     want = set(folders)
     for d in list(root.iterdir()) if root.is_dir() else []:
         try:
@@ -307,7 +336,7 @@ def sync_profile_patches(folders, game=None):
         except (OSError, ValueError, AttributeError):
             mine = False
         if mine and d.name not in want:
-            shutil.rmtree(d)
+            _drop_profile_mod(d)
     for folder in folders:
         src, dest = MODS / folder / 'exefs', root / folder
         if (dest / 'mod.json').is_file():
@@ -318,14 +347,24 @@ def sync_profile_patches(folders, game=None):
                 continue
         if (dest / 'exefs').is_dir():
             shutil.rmtree(dest / 'exefs')
-        (dest / 'exefs').mkdir(parents=True, exist_ok=True)
-        for f in sorted(src.iterdir()) if src.is_dir() else []:
-            if f.is_file() and f.suffix.lower() in ('.ips', '.pchtxt'):
+        dest.mkdir(parents=True, exist_ok=True)
+        patches = [f for f in sorted(src.iterdir()) if f.is_file() and f.suffix.lower() in ('.ips', '.pchtxt')] \
+            if src.is_dir() else []
+        if patches:
+            (dest / 'exefs').mkdir()
+            for f in patches:
                 shutil.copy2(f, dest / 'exefs' / f.name)
+        target = Path(os.path.realpath(MODS / folder / 'romfs')) if folder in linked else None
+        here = dest / 'romfs'
+        if nxsave.is_link(here) and (target is None or nxsave.link_target(here) != target):
+            nxsave.remove_link(here)
+        if target is not None and not here.exists():
+            nxsave.make_link(here, target)
         (dest / 'mod.json').write_text(json.dumps({
             'name': plain(folder), 'made_by': PROFILE_MARK, 'from': str(MODS / folder),
-            'note': 'The code patches of this mod, put here by Link\'s Tool Box so Longshot builds them in. Switch the '
-                    'mod on or off in the toolbox: it updates this folder.'}, indent=2) + '\n', encoding='utf-8')
+            'note': 'Put here by Link\'s Tool Box so Longshot loads this mod (its romfs is a link to the mod\'s own) '
+                    'and builds in its code patches. Switch the mod on or off in the toolbox: it updates this folder.'},
+            indent=2) + '\n', encoding='utf-8')
 
 
 def mods_lists(game=None):
@@ -825,7 +864,8 @@ class App(ttk.Frame):
                                               'them?', parent=self) and not self.save():
             return
         try:        # (the profile's copies of the code patches up to date first: the build takes only those)
-            sync_profile_patches([m.folder for m in self.mods if m.on and m.patches])
+            on = [m for m in self.mods if m.on and m.loads]
+            sync_profile_patches([m.folder for m in on if m.patches], romfs=[m.folder for m in on])
         except OSError:
             pass
         code_mods_ui.build_game(self, GAME, on_done=lambda _ok: self.after_code_change(), play=self.play,

@@ -33,8 +33,11 @@
 !dragdrop.py
 !gamebanana_ui.py
 !longshot_launch.py
+!control_client.py
+!cheats_ui.py
 !test_gamebanana.py
 !test_longshot_launch.py
+!test_cheats.py
 !test_layout.py
 !make_share_zip.py
 !Link Toolbox.bat

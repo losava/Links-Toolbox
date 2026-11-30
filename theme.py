@@ -30,7 +30,7 @@ FONT = (FAMILY, 9)
 # each tab's own colour
 # 'Mods' is the old name of My Mods: a saved colour for it still applies (see load)
 DEFAULT_TABS = {'Home': '#7ccf8a', 'My Mods': '#7ccf8a', 'Mods': '#7ccf8a', 'GameBanana': '#e6c35c',
-                'Save editor': '#e4c783', 'Settings': '#7fb3f5', 'Folders': '#7fb3f5',
+                'Save editor': '#e4c783', 'Cheats': '#e6c35c', 'Settings': '#7fb3f5', 'Folders': '#7fb3f5',
                 'Look': '#f58fc8', 'Updates': '#c9e26b',
                 'Stats': '#ff8f8f', 'Inventory': '#f2b25c', 'Progress': '#b79cff', 'All entries': '#63cfc4'}
 TAB_COLORS = dict(DEFAULT_TABS)

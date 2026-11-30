@@ -79,6 +79,7 @@ NAV = (
     ('mods', 'My Mods', 'My Mods'),
     ('banana', 'GameBanana', 'GameBanana'),
     ('saves', 'Save editor', 'Save editor'),
+    ('cheats', 'Cheats', 'Cheats'),
     ('settings', 'Settings', 'Settings'),
 )
 
@@ -151,6 +152,8 @@ class Toolbox:
         self.banana = gamebanana_ui.Browser(self.content, self.mods)
         self.saves = save_editor.App(self.content, on_title=lambda t: self.set_title('saves', t),
                                      on_play=lambda: self.mods.play())
+        import cheats_ui
+        self.cheats = cheats_ui.Page(self.content, self.mods)
         self.settings = ttk.Frame(self.content)
         self.book = ttk.Notebook(self.settings)
         self.book.pack(fill='both', expand=True, padx=8, pady=8)
@@ -168,7 +171,7 @@ class Toolbox:
         except Exception:
             pass
         self.pages = {'home': self.home, 'mods': self.mods, 'banana': self.banana,
-                      'saves': self.saves, 'settings': self.settings}
+                      'saves': self.saves, 'cheats': self.cheats, 'settings': self.settings}
         self.mods.on_filled = self.refresh_home
         theme.color_nav(self.restyle_shell)
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -622,6 +625,8 @@ class Toolbox:
                 self.mods.fill()
             elif n == 'banana':
                 self.banana.on_show()
+            elif n == 'cheats':
+                self.cheats.refresh_availability()
         try:
             self._page_job = self.root.after_idle(work)
         except tk.TclError:
@@ -669,6 +674,8 @@ class Toolbox:
             text = self.titles.get('saves', 'Save editor')
         elif self.page == 'banana':
             text = 'GameBanana'
+        elif self.page == 'cheats':
+            text = 'Cheats'
         elif self.page == 'settings':
             try:
                 text = self.book.tab(self.book.select(), 'text')
@@ -1013,7 +1020,7 @@ class Toolbox:
 
         colours, colours_body = theme.section(tab, 'Tab colours')
         colours.pack(fill='x', pady=(12, 0))
-        groups = (('Pages', ('Home', 'My Mods', 'GameBanana', 'Save editor', 'Settings')),
+        groups = (('Pages', ('Home', 'My Mods', 'GameBanana', 'Save editor', 'Cheats', 'Settings')),
                   ('Settings', ('Folders', 'Look', 'Updates')),
                   ('Save editor', ('Stats', 'Inventory', 'Progress', 'All entries')))
         for title, names in groups:

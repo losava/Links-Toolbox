@@ -133,6 +133,10 @@ def test_settings_and_save_editor():
                 root.update()
                 bad = problems(tab) + short_fields(tab)
                 assert not bad, f'settings {width}x{height}: {bad[:6]}'
+            app.show('cheats')
+            root.update()
+            bad = problems(app.cheats) + short_fields(app.cheats)
+            assert not bad, f'cheats {width}x{height}: {bad[:6]}'
             app.show('saves')
             root.update()
             for i in range(4):

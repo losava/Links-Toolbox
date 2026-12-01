@@ -156,9 +156,9 @@ def open_output(target):
 MOTORS = 4
 STEPPER_LOW, STEPPER_HIGH = 36, 83          # C2 to B5: what the sketch plays without stalling
 # The notes the owner's motors play cleanly, measured by microphone on a C2-B5 scale with the board's improved
-# MidiSynth sketch (stall mode in tune): all but C2 C#2 D#2 G2 G#2 D3 and C#4-E4 (those still shake or growl).
+# MidiSynth sketch (stall mode in tune): all but C2 C#2 D#2 F#2 G2 G#2 D3 and C#4-E4 (they shake or growl; two tests).
 # shortcut: one board's measurement in code; make it a setting (with a scale test button) if other boards need it.
-STEPPER_CLEAN = frozenset(range(36, 84)) - {36, 37, 39, 43, 44, 50, 61, 62, 63, 64}
+STEPPER_CLEAN = frozenset(range(36, 84)) - {36, 37, 39, 42, 43, 44, 50, 61, 62, 63, 64}
 
 
 def song_shift(pitches, clean=STEPPER_CLEAN):

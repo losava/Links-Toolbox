@@ -249,6 +249,20 @@ def song_steps(notes, bpm=BPM, take_out=True, fps=30):
     return steps
 
 
+def song_put_away(song, reply):
+    """Watches a song as it plays, one status at a time. The game shows the ocarina out as an event, so an event that
+    ends while the song's presses are still queued means the player put the ocarina away (B): True then, and the
+    caller lets go of every button. song is {'out': bool, ...}; its 'out' is updated."""
+    game = (reply or {}).get('game') if isinstance(reply, dict) else None
+    game = game if isinstance(game, dict) else {}
+    queued = ((reply or {}).get('input') or {}).get('queued') if isinstance(reply, dict) else None
+    if game.get('event'):
+        song['out'] = True
+        return False
+    playing = isinstance(queued, int) and queued > 0
+    return bool(song.get('out') and playing)
+
+
 def encode(req_id, cmd, **args):
     if cmd in FORBIDDEN or str(cmd).startswith('mem_'):
         raise ValueError('memory commands are not used')

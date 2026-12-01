@@ -254,6 +254,14 @@ def test_ocarina_hero():
     assert re.fullmatch(cc.OCARINA_HERO_SONG, 'https://ocarinahero.app/song/catalogue-aizo/')
     assert not re.fullmatch(cc.OCARINA_HERO_SONG, 'https://evil.example/song/x/')
     assert not re.fullmatch(cc.OCARINA_HERO_SONG, 'https://ocarinahero.app.evil.example/song/x/')
+    # B: the ocarina out shows as an event; the event ending while presses are queued means it was put away
+    song = {'out': False}
+    st = lambda event, queued: {'ok': True, 'state': 'play', 'input': {'queued': queued}, 'game': {'event': event}}
+    assert not cc.song_put_away(song, st(False, 40))          # (not out yet: Link is still taking it out)
+    assert not cc.song_put_away(song, st(True, 30)) and song['out']
+    assert cc.song_put_away(song, st(False, 20))              # put away mid-song
+    assert not cc.song_put_away({'out': True}, st(False, 0))  # the song had finished
+    assert not cc.song_put_away({'out': True}, None)
     print('ok ocarina hero')
 
 

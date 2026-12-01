@@ -5,6 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
@@ -26,6 +27,7 @@ class Page(ttk.Frame):
         self._inbox = queue.Queue()
         self._destinations = []
         self._status = None
+        self._song = None                 # the song playing: {'out', 'since'} (stopped when the ocarina is put away)
         self._badge = tk.StringVar(value='Disconnected')
 
         outer, page = theme.scroll_frame(self)       # (many warp buttons: the page scrolls)
@@ -211,6 +213,7 @@ class Page(ttk.Frame):
         steps = control_client.song_steps(notes, self.speed(), self.take_out.get() if take_out is None else take_out,
                                           fps if isinstance(fps, (int, float)) and fps > 0 else 30)
         self._ask('sequence', steps=steps, units='frames', wait=False)
+        self._song = {'out': False, 'since': time.monotonic()}
 
     def play_song(self, text, bpm=None):
         """Plays a song's notes; a song of your own sets the BPM box to its own first."""
@@ -365,6 +368,7 @@ class Page(ttk.Frame):
 
     def stop_song(self):
         """Lets go of every button the bridge holds or has queued (the song stops)."""
+        self._song = None
         if self.link:
             self._ask('release', all=True)
 
@@ -425,7 +429,7 @@ class Page(ttk.Frame):
                 self._inbox.put(('lost', str(err)))
                 return
             self._inbox.put(('status', reply))
-            stop.wait(0.6)
+            stop.wait(0.15 if self._song else 0.6)       # (faster while a song plays, to catch B quickly)
 
     def _drain(self):
         try:
@@ -459,6 +463,13 @@ class Page(ttk.Frame):
 
     def _show_status(self, reply):
         self._status = reply
+        if self._song:
+            if control_client.song_put_away(self._song, reply):
+                self._song = None
+                self.stop_song()
+                self.note.configure(text='The ocarina was put away, so the song stopped.')
+            elif time.monotonic() - self._song['since'] > 2 and not ((reply.get('input') or {}).get('queued')):
+                self._song = None             # (the song has finished)
         state = reply.get('state') or '—'
         self._badge.set(f'Connected · {state}')
         bits = control_client.readout(reply)

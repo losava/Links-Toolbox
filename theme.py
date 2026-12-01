@@ -846,16 +846,23 @@ def bubble_fit(widget):
 
 def watch_wrap(frame, labels):
     """Keep each label's wrapping inside the frame. Runs again whenever the frame's width changes."""
-    def fit(event):
-        if event.width < 20:
+    def fit(_event=None):
+        try:
+            width = frame.winfo_width()
+        except tk.TclError:
             return
-        wrap = max(40, event.width - 28)
+        if width < 20:
+            return
+        wrap = max(40, width - 28)
         for label in labels:
             try:
-                label.configure(wraplength=wrap)
+                box = label.master.winfo_width()       # (a label in a card: never wider than the card's inside)
+                label.configure(wraplength=min(wrap, box - 4) if box > 60 else wrap)
             except tk.TclError:
                 pass
     frame.bind('<Configure>', fit, add='+')
+    for master in {label.master for label in labels} - {frame}:
+        master.bind('<Configure>', fit, add='+')     # (cards get their width after the page does)
     try:
         fit(type('E', (), {'width': frame.winfo_width()})())
     except tk.TclError:

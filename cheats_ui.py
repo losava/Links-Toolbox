@@ -283,6 +283,8 @@ class Page(ttk.Frame):
         self.your_btns = [theme.pill(self.yours_bar, r['name'], command=lambda n=r['notes'], b=r.get('bpm'): self.play_song(n, b),
                                      kind=1 + i % 3, state=state, canvas_bg=theme.PANEL)
                           for i, r in enumerate(rows)]
+        for button, row in zip(self.your_btns, rows):
+            button.bind('<Button-3>', lambda e, r=row: self.song_menu(e, r))      # (right-click: Edit, Delete)
         if rows:
             self.yours_label.pack(anchor='w', pady=(10, 0), before=self._mine)
             self.yours_bar.pack(fill='x', pady=(4, 0), before=self._mine)
@@ -293,11 +295,38 @@ class Page(ttk.Frame):
             self.yours_bar.pack_forget()
         self.forget_btn.set_state('normal' if rows else 'disabled')
 
-    def ask_song(self, notes=''):
+    def song_menu(self, event, row):
+        """A song of your own, right-clicked: Edit... or Delete."""
+        menu = tk.Menu(self, tearoff=0, background=theme.PANEL, foreground=theme.TEXT,
+                       activebackground=theme.SELECT, activeforeground=theme.TEXT, borderwidth=0)
+        menu.add_command(label='Edit...', command=lambda: self.edit_song(row))
+        menu.add_command(label='Delete', command=lambda: self.delete_song(row))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def edit_song(self, row):
+        """The Add song window filled in with a song of yours; saving replaces it where it was."""
+        got = self.ask_song(row['notes'], row['name'], row.get('bpm'), title='Edit song')
+        if not got:
+            return
+        name, notes, bpm = got
+        new = {'name': name, 'notes': notes, 'bpm': bpm}
+        rows = [new if r['name'] == row['name'] else r for r in self.your_songs()
+                if r['name'] == row['name'] or r['name'].lower() != name.lower()]     # (one song per name)
+        self._keep_songs(rows if new in rows else rows + [new])
+        self.oc_note.configure(text=f'Saved "{name}".')
+
+    def delete_song(self, row):
+        self._keep_songs([r for r in self.your_songs() if r['name'] != row['name']])
+        self.oc_note.configure(text=f'Deleted "{row["name"]}".')
+
+    def ask_song(self, notes='', song_name='', song_bpm=None, title='Add song'):
         """The Add song window: a name and the notes to play (with a link to Ocarina Hero's songbook to find some).
         (name, notes, bpm) with the notes checked, or None when closed."""
         win = tk.Toplevel(self)
-        win.title('Add song')
+        win.title(title)
         win.transient(self.winfo_toplevel())
         win.resizable(False, False)
         frm = ttk.Frame(win, padding=(16, 14))
@@ -312,7 +341,7 @@ class Page(ttk.Frame):
         midi_btn = ttk.Button(get_row, text='Import MIDI...')
         midi_btn.pack(side='left', padx=(6, 0))
         ttk.Label(frm, text='Name').pack(anchor='w')
-        name = tk.StringVar()
+        name = tk.StringVar(value=song_name)
         name_box = ttk.Entry(frm, textvariable=name, width=56)
         name_box.pack(fill='x', pady=(4, 10))
         ttk.Label(frm, text='Notes it plays').pack(anchor='w')
@@ -321,7 +350,7 @@ class Page(ttk.Frame):
         bpm_row = ttk.Frame(frm)
         bpm_row.pack(fill='x', pady=(2, 4))
         ttk.Label(bpm_row, text='BPM').pack(side='left')
-        bpm_var = tk.StringVar(value=str(self.speed()))
+        bpm_var = tk.StringVar(value=str(song_bpm or self.speed()))
         ttk.Spinbox(bpm_row, textvariable=bpm_var, from_=20, to=400, increment=5, width=6).pack(side='left', padx=(8, 0))
         ttk.Label(frm, text='D F A B D^ (D^ is the high D), spaces between. A+ / A- bends a semitone, A++ / A-- a '
                   'whole tone, /0.5 makes a note half a beat long, and . is a rest. Example: A D F/0.5 A/0.5. Ocarina Hero\'s button writing '
@@ -404,7 +433,7 @@ class Page(ttk.Frame):
         row = ttk.Frame(frm)
         row.pack(fill='x', pady=(10, 0))
         ttk.Button(row, text='Cancel', command=win.destroy).pack(side='right')
-        ttk.Button(row, text='Add', command=ok).pack(side='right', padx=(0, 6))
+        ttk.Button(row, text='Add' if title == 'Add song' else 'Save', command=ok).pack(side='right', padx=(0, 6))
         win.bind('<Return>', ok)
         win.bind('<Escape>', lambda _e: win.destroy())
         theme.center(win, self.winfo_toplevel())

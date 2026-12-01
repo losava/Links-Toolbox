@@ -511,21 +511,26 @@ class Link:
     """One connection. call() writes one request and reads until the matching reply."""
 
     def __init__(self, stream):
+        import threading
         self.stream = stream
         self._next = 1
         self._buf = b''
+        # One request at a time: the status poll and a button press run on their own threads, and without this one
+        # could read (and drop) the other's reply and leave it waiting forever, blocking the pipe for every later click.
+        self._lock = threading.Lock()
 
     def call(self, cmd, **args):
-        number = self._next
-        self._next += 1
-        self.stream.write(encode(number, cmd, **args))
-        self.stream.flush()
-        while True:
-            reply = self._read()
-            if 'event' in reply and 'ok' not in reply:
-                continue
-            if reply.get('id') == number:
-                return reply
+        with self._lock:
+            number = self._next
+            self._next += 1
+            self.stream.write(encode(number, cmd, **args))
+            self.stream.flush()
+            while True:
+                reply = self._read()
+                if 'event' in reply and 'ok' not in reply:
+                    continue
+                if reply.get('id') == number:
+                    return reply
 
     def close(self):
         close = getattr(self.stream, 'close', None)

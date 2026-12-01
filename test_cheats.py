@@ -206,6 +206,51 @@ def test_fake_pipe_and_reconnect():
         aged = link.call('age', to='adult')
         assert aged['age'] == 'adult'
         assert 'mem_read' not in server.seen
+        # the status poll and button presses share the link from their own threads: each gets its own reply
+        import threading
+        got, threads = [], []
+        for i in range(12):
+            cmd = ('status', {}) if i % 2 else ('age', {'to': 'adult'})
+            threads.append(threading.Thread(target=lambda c=cmd: got.append((c[0], link.call(c[0], **c[1])))))
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        assert not any(t.is_alive() for t in threads), 'a call was left waiting'
+        assert len(got) == 12 and all((c == 'status') == ('state' in r) for c, r in got), got
+        # and never two at once on the pipe itself (a Windows pipe blocks a write behind a waiting read)
+        import json, time
+
+        class OneAtATime:
+            def __init__(self):
+                self.busy, self.overlap, self.replies = 0, False, []
+
+            def _use(self, fn):
+                self.busy += 1
+                self.overlap |= self.busy > 1
+                time.sleep(0.005)
+                try:
+                    return fn()
+                finally:
+                    self.busy -= 1
+
+            def write(self, data):
+                req = json.loads(data)
+                self._use(lambda: self.replies.append(json.dumps({'id': req['id'], 'ok': True}).encode() + b'\n'))
+
+            def flush(self):
+                pass
+
+            def read(self, _n):
+                return self._use(lambda: self.replies.pop(0) if self.replies else b'')
+        pipe = OneAtATime()
+        shared = cc.Link(pipe)
+        threads = [threading.Thread(target=lambda: shared.call('status')) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        assert not pipe.overlap and not any(t.is_alive() for t in threads)
         server.drop_after = 1
         try:
             link.call('status')

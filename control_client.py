@@ -150,10 +150,57 @@ BENDS = {'': None, '+': 'UP', '-': 'DOWN', '++': 'LUP', '--': 'LDOWN'}
 REST = '.'
 
 
+# Ocarina Hero (ocarinahero.app) writes a song as the remake's buttons: "A, Y, X + Stick up, R + D-pad down".
+BUTTON_NOTES = {v: k for k, v in NOTE_BUTTONS.items()}
+BUTTON_BENDS = {'D-PAD UP': '+', 'D-PAD DOWN': '-', 'STICK UP': '++', 'STICK DOWN': '--'}
+OCARINA_HERO_SONG = r'https://(www\.)?ocarinahero\.app/song/[A-Za-z0-9_-]+/?(#.*)?'
+
+
+def is_button_tab(text):
+    """True for Ocarina Hero's button writing (it names L R Y X, the D-pad or the stick; the notes never do)."""
+    import re
+    t = str(text or '').upper()
+    return 'STICK' in t or 'D-PAD' in t or bool(re.search(r'(^|[\s,])(L|R|Y|X)($|[\s,+])', t))
+
+
+def from_button_tab(text):
+    """'A, Y + D-pad down, X + Stick up' -> 'A B- D^++'. ValueError naming a bad one."""
+    out = []
+    for raw in str(text or '').split(','):
+        parts = [p.strip().upper() for p in raw.split('+') if p.strip()]
+        if not parts:
+            continue
+        if parts[0] not in BUTTON_NOTES or any(p not in BUTTON_BENDS for p in parts[1:]) or len(parts) > 2:
+            raise ValueError(f'"{raw.strip()}" is not an ocarina button (L R A Y X, with + D-pad up/down or + Stick up/down)')
+        out.append(BUTTON_NOTES[parts[0]] + (BUTTON_BENDS[parts[1]] if len(parts) > 1 else ''))
+    return ' '.join(out)
+
+
+def ocarina_hero_song(page):
+    """(name, notes) from an Ocarina Hero song page (the button tab it publishes for search engines); ValueError
+    when the page has none."""
+    import re
+    page = page.decode('utf-8', 'replace') if isinstance(page, bytes) else str(page)
+    for block in re.findall(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', page, re.S):
+        try:
+            doc = json.loads(block)
+        except ValueError:
+            continue
+        for item in doc.get('@graph', [doc]) if isinstance(doc, dict) else []:
+            work = item.get('mainEntity') if isinstance(item, dict) else None
+            if isinstance(work, dict) and isinstance(work.get('text'), str):
+                about = item.get('about') if isinstance(item.get('about'), dict) else {}
+                name = about.get('name') or str(work.get('name', '')).replace(' ocarina button tab', '')
+                return str(name).strip()[:40] or 'Ocarina Hero song', from_button_tab(work['text'])
+    raise ValueError('that page has no song notes in it')
+
+
 def parse_notes(text):
     """'D F A B D^' -> the notes. A note may carry a bend (A+, F-, D++, B--, A#), and '.' is a rest. The high D is
     D^ (also D' or D5). Commas or spaces between. ValueError naming a bad one."""
     import re
+    if is_button_tab(text):
+        text = from_button_tab(text)
     out = []
     for raw in str(text or '').replace(',', ' ').split():
         t = raw.strip().upper().replace("'", '^').replace('#', '+')

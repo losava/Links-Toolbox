@@ -79,7 +79,7 @@ NAV = (
     ('mods', 'My Mods', 'My Mods'),
     ('banana', 'GameBanana', 'GameBanana'),
     ('saves', 'Save editor', 'Save editor'),
-    ('cheats', 'Cheats', 'Cheats'),
+    ('cheats', 'Cheats & Song Player', 'Cheats'),
     ('settings', 'Settings', 'Settings'),
 )
 
@@ -692,7 +692,7 @@ class Toolbox:
         elif self.page == 'banana':
             text = 'GameBanana'
         elif self.page == 'cheats':
-            text = 'Cheats'
+            text = 'Cheats & Song Player'
         elif self.page == 'settings':
             try:
                 text = self.book.tab(self.book.select(), 'text')

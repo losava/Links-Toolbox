@@ -13,6 +13,8 @@ import control_client
 import nxsave
 import theme
 
+OCARINA_HERO = 'https://ocarinahero.app/#catalog'
+
 
 class Page(ttk.Frame):
     def __init__(self, master, loader):
@@ -248,21 +250,92 @@ class Page(ttk.Frame):
             self.yours_bar.pack_forget()
         self.forget_btn.set_state('normal' if rows else 'disabled')
 
+    def ask_song(self, notes=''):
+        """The Add song window: a name and the notes to play (with a link to Ocarina Hero's songbook to find some).
+        (name, notes) with the notes checked, or None when closed."""
+        win = tk.Toplevel(self)
+        win.title('Add song')
+        win.transient(self.winfo_toplevel())
+        win.resizable(False, False)
+        frm = ttk.Frame(win, padding=(16, 14))
+        frm.pack(fill='both', expand=True)
+        ttk.Label(frm, text='Ocarina Hero song link (optional): paste one and press Get notes').pack(anchor='w')
+        get_row = ttk.Frame(frm)
+        get_row.pack(fill='x', pady=(4, 10))
+        url = tk.StringVar()
+        ttk.Entry(get_row, textvariable=url, width=44).pack(side='left', fill='x', expand=True)
+        get_btn = ttk.Button(get_row, text='Get notes')
+        get_btn.pack(side='left', padx=(6, 0))
+        ttk.Label(frm, text='Name').pack(anchor='w')
+        name = tk.StringVar()
+        name_box = ttk.Entry(frm, textvariable=name, width=56)
+        name_box.pack(fill='x', pady=(4, 10))
+        ttk.Label(frm, text='Notes it plays').pack(anchor='w')
+        notes_var = tk.StringVar(value=notes)
+        ttk.Entry(frm, textvariable=notes_var, width=56).pack(fill='x', pady=(4, 4))
+        ttk.Label(frm, text='D F A B D^ (D^ is the high D), spaces between. A+ / A- bends a semitone, A++ / A-- a '
+                  'whole tone, and . is a rest. Example: A D F A D F. Ocarina Hero\'s button writing '
+                  '(A, Y + D-pad down, X + Stick up) works too.', foreground=theme.MUTED, wraplength=460,
+                  justify='left').pack(anchor='w')
+        link = ttk.Label(frm, text='Find songs on Ocarina Hero (opens your browser), then copy a song\'s link',
+                         foreground=theme.GOLD, cursor='hand2')
+        link.pack(anchor='w', pady=(8, 0))
+        link.bind('<Button-1>', lambda _e: __import__('webbrowser').open(OCARINA_HERO))
+        problem = ttk.Label(frm, text='', foreground=theme.ERROR, wraplength=460, justify='left')
+        problem.pack(anchor='w', pady=(6, 0))
+        out = {}
+
+        def get_notes():
+            import re
+            link_text = url.get().strip()
+            if not re.fullmatch(control_client.OCARINA_HERO_SONG, link_text):
+                problem.configure(text='Paste a song link like https://ocarinahero.app/song/catalogue-aizo/')
+                return
+            problem.configure(text='Getting the notes...')
+            win.update_idletasks()
+            try:
+                import gamebanana_ui
+                # shortcut: the fetch blocks the window (one small page, 30 s timeout); thread it if that bites.
+                song, found = control_client.ocarina_hero_song(gamebanana_ui.fetch_bytes(link_text))
+            except (OSError, ValueError) as err:
+                problem.configure(text=f'Could not get the notes: {err}')
+                return
+            name.set(song)
+            notes_var.set(found)
+            problem.configure(text=f'Got {len(found.split())} notes from Ocarina Hero (thanks to its makers).')
+        get_btn.configure(command=get_notes)
+
+        def ok(*_):
+            if not name.get().strip():
+                problem.configure(text='Give the song a name.')
+                return
+            try:
+                out['v'] = (name.get().strip()[:40], ' '.join(control_client.parse_notes(notes_var.get())))
+            except ValueError as err:
+                problem.configure(text=str(err))
+                return
+            win.destroy()
+        row = ttk.Frame(frm)
+        row.pack(fill='x', pady=(10, 0))
+        ttk.Button(row, text='Cancel', command=win.destroy).pack(side='right')
+        ttk.Button(row, text='Add', command=ok).pack(side='right', padx=(0, 6))
+        win.bind('<Return>', ok)
+        win.bind('<Escape>', lambda _e: win.destroy())
+        theme.center(win, self.winfo_toplevel())
+        name_box.focus_set()
+        win.grab_set()
+        self.wait_window(win)
+        return out.get('v')
+
     def save_song(self):
-        """The notes in the box kept as a song of your own (a button), by a name you give."""
-        try:
-            notes = ' '.join(control_client.parse_notes(self.own_notes.get()))
-        except ValueError as err:
-            self.note.configure(text=str(err))
+        """Adds a song of your own (a button): its name and notes, from the Add song window."""
+        got = self.ask_song(self.own_notes.get())
+        if not got:
             return
-        mod = sys.modules.get('mod_loader')
-        ask = getattr(mod, 'ask_text', None)
-        name = ask(self, 'Add song', f'A name for this song:\n{notes}') if ask else None
-        if not name:
-            return
-        rows = [r for r in self.your_songs() if r['name'].lower() != name.strip().lower()]
-        self._keep_songs(rows + [{'name': name.strip()[:40], 'notes': notes}])
-        self.note.configure(text=f'Saved "{name.strip()[:40]}".')
+        name, notes = got
+        rows = [r for r in self.your_songs() if r['name'].lower() != name.lower()]
+        self._keep_songs(rows + [{'name': name, 'notes': notes}])
+        self.note.configure(text=f'Added "{name}".')
 
     def forget_song(self):
         rows = self.your_songs()

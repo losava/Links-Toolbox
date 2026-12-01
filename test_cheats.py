@@ -229,7 +229,35 @@ def test_fake_pipe_and_reconnect():
     print('ok fake pipe')
 
 
+def test_ocarina_hero():
+    assert cc.from_button_tab('L, R, A, Y, X') == 'D F A B D^'
+    assert cc.from_button_tab('Y + D-pad down, X + Stick up, a + d-pad up, R + stick down') == 'B- D^++ A+ F--'
+    assert cc.parse_notes('A, Y + D-pad down, X + Stick up') == ['A', 'B-', 'D^++']
+    assert cc.parse_notes('A D F') == ['A', 'D', 'F']          # (the toolbox's own writing is not taken as buttons)
+    for bad in ('A + Stick left', 'Q', 'A + D-pad up + Stick up'):
+        try:
+            cc.from_button_tab(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    page = ('<html><script type="application/ld+json">{"@graph":[{"@type":"WebPage","about":{"name":"Test Tune"},'
+            '"mainEntity":{"@type":"CreativeWork","name":"Test Tune ocarina button tab","text":"A, Y + D-pad up, L"}}]}'
+            '</script></html>')
+    assert cc.ocarina_hero_song(page.encode()) == ('Test Tune', 'A B+ D')
+    try:
+        cc.ocarina_hero_song('<html>nothing</html>')
+        raise AssertionError('no song')
+    except ValueError:
+        pass
+    import re
+    assert re.fullmatch(cc.OCARINA_HERO_SONG, 'https://ocarinahero.app/song/catalogue-aizo/')
+    assert not re.fullmatch(cc.OCARINA_HERO_SONG, 'https://evil.example/song/x/')
+    assert not re.fullmatch(cc.OCARINA_HERO_SONG, 'https://ocarinahero.app.evil.example/song/x/')
+    print('ok ocarina hero')
+
+
 if __name__ == '__main__':
     test_parse_and_states()
+    test_ocarina_hero()
     test_fake_pipe_and_reconnect()
     print('ok')

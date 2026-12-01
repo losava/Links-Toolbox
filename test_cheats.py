@@ -320,6 +320,39 @@ def test_ocarina_hero():
     assert cc.midi_song(two, (0, 1)) == ('D/4 ./6 F', 120), cc.midi_song(two, (0, 1))
     assert cc.midi_song(two, (1, 2)) == ('A/2', 120)
     assert cc.parse_notes(cc.midi_song(two)[0])
+    # MIDI out: notes as written, through a tempo change (120 BPM, then 60 from beat 1)
+    slow = var(0) + bytes([0xFF, 0x51, 3]) + (500_000).to_bytes(3, 'big') + var(0) + bytes([0x90, 40, 90]) \
+        + var(480) + bytes([0x80, 40, 0]) + var(0) + bytes([0xFF, 0x51, 3]) + (1_000_000).to_bytes(3, 'big') \
+        + var(0) + bytes([0x90, 43, 90]) + var(480) + bytes([0x80, 43, 0])
+    one = b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + track(slow)
+    assert cc.midi_events(one) == [(0.0, 0x90, 40, 100), (0.5, 0x80, 40, 0), (0.5, 0x90, 43, 100),
+                                   (1.5, 0x80, 43, 0)], cc.midi_events(one)
+    assert [e[1] for e in cc.midi_events(two, (1, 2))] == [0x92, 0x82]          # (the part's own channel)
+    assert cc.notes_events(cc.parse_notes('A B+/0.5'), 60) == [(0.0, 0x90, 69, 100), (0.9, 0x80, 69, 0),
+                                                              (1.0, 0x90, 72, 100), (1.45, 0x80, 72, 0)]
+    # the player: in time order, stops when asked, always lets go of every note
+    import threading
+    import midi_out
+
+    class FakePort:
+        def __init__(self):
+            self.sent, self.silenced = [], 0
+
+        def send(self, status, a, b=0):
+            self.sent.append((now[0], status, a))
+
+        def silence(self):
+            self.silenced += 1
+    now = [0.0]
+    tick = lambda wait: now.__setitem__(0, now[0] + wait)
+    port, stop = FakePort(), threading.Event()
+    midi_out.play(port, [(0, 0x90, 60, 100), (1.0, 0x80, 60, 0)], stop, clock=lambda: now[0], sleep=tick)
+    assert [(round(t, 2), st) for t, st, _a in port.sent] == [(0, 0x90), (1.0, 0x80)] and port.silenced == 1
+    port, now[0] = FakePort(), 0.0
+    stopper = lambda wait: (tick(wait), now[0] >= 0.5 and stop.set())
+    midi_out.play(port, [(0, 0x90, 60, 100), (2.0, 0x80, 60, 0)], stop, clock=lambda: now[0], sleep=stopper)
+    assert len(port.sent) == 1 and port.silenced == 1
+    assert isinstance(midi_out.devices(), list)
     assert cc.fit_pitches([86, 88, 74]) == [74, 76, 62] and cc.fit_pitches([40]) == [64]
     assert set(cc.OCARINA_PITCH) == set(range(60, 77))
     assert all(cc.parse_notes(n) for n in cc.OCARINA_PITCH.values())

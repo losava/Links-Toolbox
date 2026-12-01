@@ -34,6 +34,7 @@
 !gamebanana_ui.py
 !longshot_launch.py
 !control_client.py
+!midi_out.py
 !cheats_ui.py
 !test_gamebanana.py
 !test_longshot_launch.py

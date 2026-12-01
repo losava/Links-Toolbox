@@ -422,10 +422,8 @@ def test_ocarina_hero():
     # the motors' clean notes: the song moves as a whole onto them (Song of Storms' D F D^ off the rough D4)
     storms = cc.notes_events(cc.parse_notes('D F D^ D F D^'), 150)
     played = [p for _t, st, p, _v in midi_out.for_steppers(storms) if st & 0xF0 == 0x90]
-    assert all(p in midi_out.STEPPER_CLEAN for p in played) and played[:3] == [62, 65, 74], played   # (as written)
-    rough = [42, 46, 54, 54]                                                                # (F#2 F#3: moved as a whole)
-    assert all(p + midi_out.song_shift(rough) in midi_out.STEPPER_CLEAN for p in (46,))
-    assert midi_out.song_shift([42, 54]) != 0
+    assert all(p in midi_out.STEPPER_CLEAN for p in played) and played[:3] == [65, 68, 77], played   # (up 3: off D4)
+    assert played[1] - played[0] == 3 and played[2] - played[0] == 12                      # (the tune is kept)
     assert midi_out.song_shift([70, 72, 75]) == 0                                           # (already clean: stays)
     assert midi_out.song_shift([]) == 0
     # every ocarina song lands wholly on clean notes
@@ -433,9 +431,8 @@ def test_ocarina_hero():
         got = [p for _t, st, p, _v in midi_out.for_steppers(cc.notes_events(cc.parse_notes(notes))) if st & 0xF0 == 0x90]
         assert all(p in midi_out.STEPPER_CLEAN for p in got), (_name, got)
     # a rough note left after the move goes to its nearest clean octave; one with no clean octave stays in range
-    assert midi_out.fit_pitch(62, 36, 83, midi_out.STEPPER_CLEAN) == 62        # (D4 is clean now)
-    assert midi_out.fit_pitch(54, 36, 83, midi_out.STEPPER_CLEAN) == 66        # (F#3 -> F#4)
-    assert midi_out.fit_pitch(30, 36, 83, midi_out.STEPPER_CLEAN) == 66        # (F#1 -> F#2 is rough -> F#4)
+    assert midi_out.fit_pitch(62, 36, 83, midi_out.STEPPER_CLEAN) == 74        # (D4 -> D5)
+    assert midi_out.fit_pitch(24, 36, 83, midi_out.STEPPER_CLEAN) == 48        # (C1 -> C2 is rough -> C3)
     assert midi_out.fit_pitch(62, 36, 83, frozenset()) == 62
     assert cc.fit_pitches([86, 88, 74]) == [74, 76, 62] and cc.fit_pitches([40]) == [64]
     assert set(cc.OCARINA_PITCH) == set(range(60, 77))

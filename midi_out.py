@@ -155,10 +155,10 @@ def open_output(target):
 # on a channel replaces the first, any note-off on it stops the motor, and notes above B5 may not start (the motor binds).
 MOTORS = 4
 STEPPER_LOW, STEPPER_HIGH = 36, 83          # C2 to B5: what the sketch plays without stalling
-# The notes the owner's motors play cleanly, from a recording of a C2-B5 scale on the board's improved MidiSynth
-# sketch (stall mode for its rough notes): all but F#2 and F#3. (On the old sketch only F4-B5 and a few lower ones were.)
+# The notes the owner's motors play cleanly, measured by microphone on a C2-B5 scale with the board's improved
+# MidiSynth sketch (stall mode in tune): all but C2 C#2 D#2 G2 G#2 D3 and C#4-E4 (those still shake or growl).
 # shortcut: one board's measurement in code; make it a setting (with a scale test button) if other boards need it.
-STEPPER_CLEAN = frozenset(range(36, 84)) - {42, 54}
+STEPPER_CLEAN = frozenset(range(36, 84)) - {36, 37, 39, 43, 44, 50, 61, 62, 63, 64}
 
 
 def song_shift(pitches, clean=STEPPER_CLEAN):

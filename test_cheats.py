@@ -262,6 +262,35 @@ def test_ocarina_hero():
     assert cc.song_put_away(song, st(False, 20))              # put away mid-song
     assert not cc.song_put_away({'out': True}, st(False, 0))  # the song had finished
     assert not cc.song_put_away({'out': True}, None)
+    # lengths in beats: A/0.5 is half a beat; the timing keeps to the beat (no drift) at the game's frame rate
+    assert cc.parse_notes('A/0.5 f++/1.5 ./2 D/1') == ['A/0.5', 'F++/1.5', './2', 'D']
+    assert cc.split_note('D^-/0.25') == ('D^', '-', 0.25) and cc.split_note('.') == ('.', '', 1.0)
+    timed = cc.song_steps(cc.parse_notes('A/0.5 F/0.5 ./1 D'), 120, take_out=False, fps=60)
+    assert [(x['buttons'], x['at']) for x in timed] == [('A', 0), ('R', 15), ('L', 60)], timed
+    for bad in ('A/0', 'A/x', 'A/99'):
+        try:
+            cc.parse_notes(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    assert cc.from_fixed_notes([('F4', 2, 0), ('D4', 2, 0.5039), ('A4', 0, 0.9902), ('D5', -1, 2.0)]) ==         'F++/0.5 D++/0.5 A D^-'
+    # the song's own file, found through the page's script (fake site)
+    site = {
+        'https://ocarinahero.app/song/tune/': page.replace('</html>', '<dd>99 BPM</dd><script type="module" '
+                                                          'src="/assets/App.js"></script></html>'),
+        'https://ocarinahero.app/assets/App.js': '{id:`tune`,title:`T`,tempoBpm:139.97,beatsPerBar:4}'
+                                                 '"../songs/tune.json":()=>K(()=>import(`./tune.X1.js`).then(e=>e))',
+        'https://ocarinahero.app/assets/tune.X1.js': 'var e={melody:[],fixedNotes:[{pitch:`B4`,bend:1,startBeat:0,'
+                                                     'durationBeats:.4},{pitch:`L`,bend:0,startBeat:.5,durationBeats:.4}]}',
+    }
+    get = lambda u: site[u].encode()
+    try:
+        cc.ocarina_hero_fetch('https://ocarinahero.app/song/tune/', get)
+    except ValueError:
+        raise AssertionError('a bad note in the song file should fall back, not fail')
+    assert cc.ocarina_hero_fetch('https://ocarinahero.app/song/tune/', get) == ('Test Tune', 'A B+ D', 99)
+    site['https://ocarinahero.app/assets/tune.X1.js'] = site['https://ocarinahero.app/assets/tune.X1.js'].replace('`L`', '`A4`')
+    assert cc.ocarina_hero_fetch('https://ocarinahero.app/song/tune/', get) == ('Test Tune', 'B+/0.5 A', 140)
     print('ok ocarina hero')
 
 

@@ -198,55 +198,105 @@ def ocarina_hero_song(page):
 
 
 def parse_notes(text):
-    """'D F A B D^' -> the notes. A note may carry a bend (A+, F-, D++, B--, A#), and '.' is a rest. The high D is
-    D^ (also D' or D5). Commas or spaces between. ValueError naming a bad one."""
+    """'D F A B D^' -> the notes. A note may carry a bend (A+, F-, D++, B--, A#) and a length in beats after a /
+    (A/0.5, F++/1.5; one beat without one), and '.' is a rest (./0.5 for half a beat). The high D is D^ (also D' or
+    D5). Commas or spaces between. ValueError naming a bad one."""
     import re
     if is_button_tab(text):
         text = from_button_tab(text)
     out = []
     for raw in str(text or '').replace(',', ' ').split():
         t = raw.strip().upper().replace("'", '^').replace('#', '+')
-        if t == REST:
-            out.append(REST)
-            continue
-        m = re.fullmatch(r'(D\^|D5|D4|D|F|A|B)(\+\+|--|\+|-)?', t)
-        if not m:
+        m = re.fullmatch(r'(?:(\.)|(D\^|D5|D4|D|F|A|B)(\+\+|--|\+|-)?)(?:/(\d*\.?\d+))?', t)
+        beats = float(m.group(4)) if m and m.group(4) else 1.0
+        if not m or not 0 < beats <= 16:
             raise ValueError(f'"{raw}" is not a note: use D F A B D^ (D^ is the high D), a bend after one '
-                             '(A+ A- A++ A--), or . for a rest')
-        note = {'D5': 'D^', 'D4': 'D'}.get(m.group(1), m.group(1))
-        out.append(note + (m.group(2) or ''))
-    if not any(n != REST for n in out):
+                             '(A+ A- A++ A--), a length in beats (A/0.5), or . for a rest')
+        note = REST if m.group(1) else {'D5': 'D^', 'D4': 'D'}.get(m.group(2), m.group(2)) + (m.group(3) or '')
+        out.append(note if beats == 1 else f'{note}/{beats:g}')
+    if not any(split_note(n)[0] != REST for n in out):
         raise ValueError('no notes: type them like D F A B D^')
     return out
 
 
 def split_note(token):
-    """'A++' -> ('A', '++'); 'D^-' -> ('D^', '-')."""
-    base = token.rstrip('+-')
-    return base, token[len(base):]
+    """'A++/0.5' -> ('A', '++', 0.5); 'D^-' -> ('D^', '-', 1.0); './2' -> ('.', '', 2.0)."""
+    token, _, beats = token.partition('/')
+    base = token.rstrip('+-') or token
+    return base, token[len(base):], float(beats) if beats else 1.0
 
 
 def song_steps(notes, bpm=BPM, take_out=True, fps=30):
-    """The bridge's sequence steps that play notes, one a beat at bpm. The bridge counts the game's frames, so the
-    seconds become frames at the game's own frame rate (fps, from status). The ocarina is taken out first (optional);
-    a bend is held from just before its note to its end, and a rest waits one beat."""
+    """The bridge's sequence steps that play notes at bpm, each note lasting its beats (one without a length). The
+    bridge counts the game's frames, so the seconds become frames at the game's own frame rate (fps, from status).
+    The ocarina is taken out first (optional); a bend is held from just before its note to its end."""
     fps = max(10.0, min(240.0, float(fps or 30)))
     frames = lambda seconds: max(1, round(seconds * fps))
-    gap = max(3, frames(60 / max(20, min(400, bpm))))
-    hold = max(1, min(frames(NOTE_HOLD_S), gap - 2))
-    steps, at = [], 0
+    beat = 60 / max(20, min(400, bpm))
+    steps, t, start = [], 0.0, 0
     if take_out:
-        steps.append({'buttons': TAKE_OUT, 'at': 0, 'frames': hold})
-        at = frames(TAKE_OUT_S)
+        steps.append({'buttons': TAKE_OUT, 'at': 0, 'frames': frames(NOTE_HOLD_S)})
+        start = frames(TAKE_OUT_S)
     for token in notes:
-        if token != REST:
-            base, bend = split_note(token)
-            if BENDS.get(bend):
-                lead = min(2, at, gap - hold - 1)
-                steps.append({'buttons': BENDS[bend], 'at': at - lead, 'frames': hold + lead})
-            steps.append({'buttons': NOTE_BUTTONS[base], 'at': at, 'frames': hold})
-        at += gap
+        base, bend, beats = split_note(token)
+        at = start + round(t * fps)
+        t += beats * beat
+        gap = max(3, start + round(t * fps) - at)
+        if base == REST:
+            continue
+        hold = max(1, min(frames(NOTE_HOLD_S), gap - 2))
+        if BENDS.get(bend):
+            lead = min(2, at, gap - hold - 1)
+            steps.append({'buttons': BENDS[bend], 'at': at - lead, 'frames': hold + lead})
+        steps.append({'buttons': NOTE_BUTTONS[base], 'at': at, 'frames': hold})
     return steps
+
+
+# Ocarina Hero keeps each song's notes, with their beats, in a file of its own that its page script names.
+OH_PITCHES = {'D4': 'D', 'F4': 'F', 'A4': 'A', 'B4': 'B', 'D5': 'D^'}
+OH_BENDS = {0: '', 1: '+', 2: '++', -1: '-', -2: '--'}
+
+
+def from_fixed_notes(rows):
+    """Ocarina Hero's notes ([(pitch, bend, start_beat), ...]) as this toolbox writes them, each note's length the
+    time to the next one (to 1/16 of a beat). ValueError for a pitch or bend the ocarina cannot play."""
+    out = []
+    for i, (pitch, bend, start) in enumerate(rows):
+        if pitch not in OH_PITCHES or bend not in OH_BENDS:
+            raise ValueError(f'a note the ocarina cannot play ({pitch}, bend {bend})')
+        nxt = rows[i + 1][2] if i + 1 < len(rows) else start + 1
+        beats = max(1, round((nxt - start) * 16)) / 16
+        note = OH_PITCHES[pitch] + OH_BENDS[bend]
+        out.append(note if beats == 1 else f'{note}/{beats:g}')
+    return ' '.join(out)
+
+
+def ocarina_hero_fetch(url, fetch):
+    """(name, notes, bpm) for an Ocarina Hero song link, fetch(url) -> bytes doing the reading. The notes come with
+    their beats from the song's own file; when that cannot be found, the page's button list (one note a beat)."""
+    import re
+    from urllib.parse import urljoin
+    text = lambda raw: raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else str(raw)
+    page = text(fetch(url))
+    name, notes, bpm = ocarina_hero_song(page)
+    slug = re.search(r'/song/([A-Za-z0-9_-]+)', url).group(1)
+    try:
+        for src in re.findall(r'<script[^>]+src="([^"]+\.js)"', page):
+            script = text(fetch(urljoin(url, src)))
+            file = re.search(re.escape(slug) + r'\.json"\s*:\s*\(\)\s*=>.*?import\(`([^`]+)`\)', script)
+            if not file:
+                continue
+            song = text(fetch(urljoin(urljoin(url, src), file.group(1))))
+            fixed = song[song.index('fixedNotes'):]
+            num = r'(-?\d*\.?\d+(?:e-?\d+)?)'
+            rows = [(p, int(b), float(s)) for p, b, s in re.findall(
+                r'\{pitch:`(\w+)`,bend:(-?\d+),startBeat:' + num, fixed)]
+            tempo = re.search(r'id:`' + re.escape(slug) + r'`[^}]*?tempoBpm:' + num, script)
+            if rows:
+                return name, from_fixed_notes(rows), round(float(tempo.group(1))) if tempo else bpm
+    except (OSError, ValueError, AttributeError):
+        pass                              # (the page's button list still plays, one note a beat)
+    return name, notes, bpm
 
 
 def song_put_away(song, reply):

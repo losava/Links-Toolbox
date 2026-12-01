@@ -93,7 +93,7 @@ class Page(ttk.Frame):
         self.speed_scale.pack(side='left', padx=(8, 0))
         self.tempo.trace_add('write', lambda *_: self.speed_scale.set(self.speed()))
         ttk.Spinbox(speed, textvariable=self.tempo, from_=20, to=400, increment=5, width=6).pack(side='left', padx=(8, 0))
-        ttk.Label(speed, text="(beats a minute, one note a beat; Ocarina Hero lists each song's BPM)",
+        ttk.Label(speed, text="(beats a minute; a note is one beat unless it has a length, like A/0.5)",
                   style='CardMuted.TLabel').pack(side='left', padx=(8, 0))
         acts = theme.FlowBar(oc_body, style='Card.TFrame')
         acts.pack(fill='x', pady=(6, 0))
@@ -105,8 +105,8 @@ class Page(ttk.Frame):
         self.forget_btn = theme.pill(acts, 'Forget a song...', command=self.forget_song, kind=3,
                                      canvas_bg=theme.PANEL)
         ttk.Label(oc_body, text='Notes: D F A B D^ (D^ is the high D). Bend one after it: + or - a semitone (the '
-                  'D-pad), ++ or -- a whole tone (the left stick), so A+ or D^--. A . is a rest. Tabs from '
-                  'ocarinahero.app can be typed in this way.', style='CardMuted.TLabel',
+                  'D-pad), ++ or -- a whole tone (the left stick), so A+ or D^--. A length in beats goes after a / (A/0.5 is half a beat; one beat without one), and . is a rest. Songs from '
+                  'ocarinahero.app come in with their lengths (Add song..., Get notes).', style='CardMuted.TLabel',
                   justify='left').pack(anchor='w', pady=(6, 0))
         self.oc_notation = oc_body.winfo_children()[-1]
         ttk.Label(oc_body, text='Check the notes (with the ocarina out): each button should play the note it '
@@ -286,7 +286,7 @@ class Page(ttk.Frame):
         bpm_var = tk.StringVar(value=str(self.speed()))
         ttk.Spinbox(bpm_row, textvariable=bpm_var, from_=20, to=400, increment=5, width=6).pack(side='left', padx=(8, 0))
         ttk.Label(frm, text='D F A B D^ (D^ is the high D), spaces between. A+ / A- bends a semitone, A++ / A-- a '
-                  'whole tone, and . is a rest. Example: A D F A D F. Ocarina Hero\'s button writing '
+                  'whole tone, /0.5 makes a note half a beat long, and . is a rest. Example: A D F/0.5 A/0.5. Ocarina Hero\'s button writing '
                   '(A, Y + D-pad down, X + Stick up) works too.', foreground=theme.MUTED, wraplength=460,
                   justify='left').pack(anchor='w')
         link = ttk.Label(frm, text='Find songs on Ocarina Hero (opens your browser), then copy a song\'s link',
@@ -308,7 +308,7 @@ class Page(ttk.Frame):
             try:
                 import gamebanana_ui
                 # shortcut: the fetch blocks the window (one small page, 30 s timeout); thread it if that bites.
-                song, found, bpm = control_client.ocarina_hero_song(gamebanana_ui.fetch_bytes(link_text))
+                song, found, bpm = control_client.ocarina_hero_fetch(link_text, gamebanana_ui.fetch_bytes)
             except (OSError, ValueError) as err:
                 problem.configure(text=f'Could not get the notes: {err}')
                 return

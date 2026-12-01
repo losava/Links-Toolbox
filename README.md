@@ -4,9 +4,16 @@
 
 **Mod loader and save editor for *The Legend of Zelda: Ocarina of Time* on [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot), the PC port** (still in development; see [Longshot](#longshot) below). It also works with Triforce, but I don't recommend it.
 
-One small Windows app to switch your mods on and off before you play, and to edit your saves (hearts, magic, rupees, items, ammo, bottles, keys and story progress) using the names the game itself uses. A sidebar opens Home, My Mods, GameBanana, the save editor and Settings.
+One small Windows app for everything around the game:
 
-![The save editor's Stats tab](docs/stats.png)
+- **Find and install mods without leaving the app:** browse and search GameBanana's Ocarina of Time mods, and install one with a click. The toolbox remembers where each one came from and tells you when it has an update.
+- **Switch your mods on and off** and set their order before you play. Clashes are shown, and packs two mods both change are merged for you.
+- **Edit your saves** (hearts, magic, rupees, items, ammo, bottles, keys and story progress) using the names the game itself uses.
+- **Cheats while you play (Longshot):** warp anywhere and switch Link's age with the game's own debug tools, and watch your hearts, rupees and position live.
+
+A sidebar opens Home, My Mods, GameBanana, the save editor, Cheats and Settings.
+
+![Home: the game, Play, Start with cheats connection, and your mods](docs/home.png)
 
 ## Download
 
@@ -42,6 +49,20 @@ The first time, it also makes a **Link's Tool Box** shortcut with the toolbox's 
 
 After **Build game**, press **Play** in the window that says the build is done.
 
+## Find mods on GameBanana (and keep them up to date)
+
+The **GameBanana** page lists [GameBanana's Ocarina of Time mods](https://gamebanana.com/games/26242) right inside the toolbox, so you don't have to download zips and add them by hand.
+
+1. Open **GameBanana** in the sidebar. Sort by **Newest**, **Most liked**, **Most downloaded** or **Most viewed**, or type in the search box and press **Search**. Switch between the **Big** view and **Cards**, and keep scrolling for more.
+2. Press **View mod** on one you like, pick its file, and it is downloaded and installed. Each download is checked first: GameBanana's own virus-scan result, then an MD5 check that the file is the one GameBanana lists. Then it is added like any other mod.
+3. Press **Save** on **My Mods** (or **Play**) to use it.
+
+Already have a link? Paste a `https://gamebanana.com/mods/...` address into **From a link** on that page (or on My Mods) and it takes the same steps.
+
+**Updates:** a mod you install from GameBanana remembers which mod and file it came from (a small `gamebanana.json` next to its `romfs` folder). My Mods looks for a newer file on GameBanana in the background, every few hours while the toolbox is open. When there is one, the mod's notes say **update on GameBanana**, and selecting it shows an **Update from GameBanana** button that downloads and installs the new file the same checked way, replacing the old one. Mods you added another way aren't looked up.
+
+![The GameBanana page](docs/gamebanana.png)
+
 ## Mods included
 
 The zip comes with six mods in its `mods` folder. Install them from **My Mods**: click **Add mods...**, pick **The mods that came with the toolbox**, then press **Save**.
@@ -66,7 +87,7 @@ They're made for **Ocarina of Time v131072** built with Longshot, and may not wo
 ## Features
 
 ### Home
-The game you are playing and its Longshot (or Triforce) version, a gold **Play** button, and three counts: installed mods, mods turned on, and mods that lose a file to another mod. Under that, a short list. Click **On** to turn a mod on or off. **Play** uses the same path as **Save and play**, including `Longshot.exe play --profile` on a new launcher build. If the game needs building first, Play stays grey and says so: press **Build game** on My Mods.
+The game you are playing and its Longshot (or Triforce) version, a gold **Play** button, **Start with cheats connection** (see [Cheats](#cheats-longshot)), **Open Longshot Launcher**, **Switch game version**, and three counts: installed mods, mods turned on, and mods that lose a file to another mod. Under that, a short list. Click **On** to turn a mod on or off. **Play** uses the same path as **Save and play**, including `Longshot.exe play --profile` on a new launcher build. If the game needs building first, Play stays grey and says so: press **Build game** on My Mods. Home can also follow the build you pick in the Longshot Launcher, and tells you once a day when a newer Longshot is out (it only opens the launcher: it never downloads or builds anything itself).
 
 ### My Mods
 - **Game** at the top picks whose mods you see: each game's `mods` folder (Triforce and NX2navi share one, Longshot has its own), plus any you keep from Settings, Folders. Save and play starts that game.
@@ -77,6 +98,7 @@ The game you are playing and its Longshot (or Triforce) version, a gold **Play**
 - **Drag and drop** (Windows): drag mods from Explorer onto the window, any tab. It sorts them out: a code mod goes into Longshot's sources (it asks first), a `.zip` or a folder with `romfs` mods is copied in like Add mods, and anything else is listed as not added.
 - **Mods with an `exefs` part** (`.ips` / `.pchtxt` patches, or a `subsdk` plugin such as exlaunch mods) are Switch code, which Longshot, Triforce and NX2navi never run: they compiled the game's code ahead of time. The toolbox says so when you add one and offers to add only its `romfs` part (which may do little without its code) or to skip it. `.rar` and `.7z` work like `.zip`.
 - **Code mods...** (Longshot): mods that change how the game works, not just its files. See [Code mods](#code-mods-longshot) below.
+- **Updates from GameBanana:** a mod installed from GameBanana shows **update on GameBanana** in its notes when a newer file is out, with an **Update from GameBanana** button. See [Find mods on GameBanana](#find-mods-on-gamebanana-and-keep-them-up-to-date).
 - Builds the shared size table Triforce needs for mods that make game files bigger (the `~Size Table` folder), every time you press Save.
 - **Merged packs.** A `.pack.zs` is one archive of many small files. When two mods that are on both carry one, Save merges them into `~Merged Packs` (the game's original, plus each mod's new and changed files inside it, removals kept) instead of letting the lower mod replace the whole archive. The lower mod still wins a file both changed, and that is shown in red with the other clashes. A pack only one mod carries is left as it is. The folder loads after your mods and before `~Size Table`, the size table counts it, and it is removed when nothing needs merging. Your own mod folders are never edited. Works for Triforce and Longshot.
 - Won't change mods while the game is running, unless you tick **Save while the game runs** (on My Mods and in the save editor; it asks once and is remembered). The game then uses changed mods from its next start, and may write over an edited save when it saves itself.
@@ -84,7 +106,20 @@ The game you are playing and its Longshot (or Triforce) version, a gold **Play**
 ![The Mods tab](docs/mods.png)
 
 ### GameBanana
-**Discover mods** lists Ocarina of Time mods from [GameBanana](https://gamebanana.com/games/26242) (newest, most liked, most downloaded, most viewed). Search is there too. Each card shows the picture, the author, likes, downloads and views. **View mod** shows the files and **Install** downloads one into the toolbox: the same checks as pasting a link (GameBanana's virus-scan result, an MD5 check, then the usual import, including a script pack that is not a mod). **Mod page** opens the site. **From a link** on that page pastes a `https://gamebanana.com/mods/...` address and runs the same steps. Pictures are kept in a small cache on your PC. A mod GameBanana has given a content rating is marked, not hidden.
+**Discover mods** lists Ocarina of Time mods from [GameBanana](https://gamebanana.com/games/26242) (newest, most liked, most downloaded, most viewed), with search, a **Big** view and **Cards**, and endless scrolling. Each card shows the picture, the author, likes, downloads and views. **View mod** shows the files and installs one into the toolbox: the same checks as pasting a link (GameBanana's virus-scan result, an MD5 check, then the usual import, including a script pack that is not a mod). **Mod page** opens the site. **From a link** on that page pastes a `https://gamebanana.com/mods/...` address and runs the same steps. Pictures are kept in a small cache on your PC. A mod GameBanana has given a content rating is marked, not hidden. Installed mods are watched for updates: see [Find mods on GameBanana](#find-mods-on-gamebanana-and-keep-them-up-to-date).
+
+### Cheats (Longshot)
+Connects to Longshot's own [control bridge](https://git.magicbean.dev/MagicBeanDev/Longshot/src/branch/main/docs/dev/reference/control-bridge.md) while you play:
+
+- **Now:** your hearts, rupees, age, map and position, live.
+- **Age:** **Switch age** flips Link between young and adult.
+- **Warp:** a button for each place you can go. Click one to warp there (to the map for Link's age).
+
+Warp and Switch age are the game's own debug tools (the same teleport and age switch as its Debug tab), so the game can say no, for example during a cutscene or a load; the buttons wait until it's done. Nothing reads or writes the game's memory.
+
+**How to use it:** press **Start with cheats connection** (on Cheats or on Home), not Play: the bridge is only on when the game starts that way. Once you're in the game, press **Connect**. It works with a game built by the new Longshot Launcher.
+
+![The Cheats page](docs/cheats.png)
 
 ### Save editor
 Pick the **Game** whose saves you're editing (Triforce, NX2navi or Longshot: each keeps its own saves, and the top bar always shows which one and its folder), then a save slot. Each slot shows its summary and the picture the game took when you last saved.
@@ -108,7 +143,7 @@ Every list sorts by any column: click the heading, and click again to reverse. *
 
 ![The Inventory tab](docs/inventory.png)
 
-**Progress**: every story flag, here the Forest Temple's
+**Progress**: every story flag, searchable and filtered by group and state
 
 ![The Progress tab](docs/progress.png)
 
@@ -135,8 +170,6 @@ Three things to know:
 **Icon:** Link's Tool Box (the default), a Triforce, or a square cut from any save slot's picture (a slider picks which part). The icon is used on the window and the taskbar, and on the shortcuts, which you can also make on your Desktop.
 
 ![The Look tab](docs/look.png)
-
-![Inventory, in the Dark blue theme](docs/inventory-dark-blue.png)
 
 ## Longshot
 
@@ -208,6 +241,7 @@ It writes `share\Link Toolbox.zip`. Upload that to a GitHub release.
 | `toolbox.pyw` | The main window: Home, My Mods, GameBanana, Save editor, Settings |
 | `mod_loader.pyw` | My Mods |
 | `gamebanana_ui.py` | The GameBanana page: the list, the pictures, and install |
+| `cheats_ui.py`, `control_client.py` | The Cheats page and its client for Longshot's control bridge |
 | `save_editor.pyw` | The save editor |
 | `nxsave.py` | Reads and writes the save files, finds the game and saves, reads entry names from the game files, and reads and writes SARC packs |
 | `oot_catalog.py` | The item list, and where hearts, magic, rupees, bags, bottles and keys are kept in a save |

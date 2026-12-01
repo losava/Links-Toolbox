@@ -163,7 +163,7 @@ Inventory tab to try them.
  THE PAGES
 -------------------------------------------------------------------------------
 
- The sidebar is Home, My Mods, GameBanana, Save editor and Settings.
+ The sidebar is Home, My Mods, GameBanana, Save editor, Cheats and Settings.
  Settings holds Folders, Look and Updates.
 
  HOME
@@ -171,6 +171,8 @@ Inventory tab to try them.
    turned on, with conflicts). Click On in the short list to turn a mod on
    or off. Play saves your mods and starts the game, the same way Save and
    play does. If the game needs building first, Play stays grey and says so.
+   Start with cheats connection starts the game with the Cheats page's
+   connection on (see CHEATS).
 
  MY MODS
    Game (at the top): whose mods you see - each game's "mods" folder
@@ -224,6 +226,21 @@ Inventory tab to try them.
    site. From a link pastes a mod's page (https://gamebanana.com/mods/...)
    and runs those same steps. A mod with a content rating is marked, not
    hidden. Pictures are saved in a small cache on your PC.
+   UPDATES: a mod installed from GameBanana remembers where it came from (a
+   small gamebanana.json next to its romfs folder). My Mods looks for a newer
+   file there every few hours while the toolbox is open. When there is one,
+   the mod's notes say "update on GameBanana", and selecting it shows an
+   "Update from GameBanana" button: the new file, checked the same way,
+   replaces the old one. Mods added another way aren't looked up.
+
+ CHEATS (Longshot)
+   Connects to Longshot's own control bridge while you play: your hearts,
+   rupees, age, map and position live, Switch age, and a button for each
+   place you can warp to. These are the game's own debug tools (its Debug
+   tab's teleport and age switch), so they wait out cutscenes and loads.
+   Nothing reads or writes the game's memory.
+   Press "Start with cheats connection" (on Cheats or Home), not Play: the
+   bridge is only on when the game starts that way. Then press Connect.
 
  SAVE EDITOR
    Pick the Game at the top (Triforce, NX2navi or Longshot: each keeps its

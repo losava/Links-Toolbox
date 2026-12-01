@@ -405,6 +405,19 @@ def test_ocarina_hero():
     midi_out.play(port, [(0, 0x90, 60, 100), (2.0, 0x80, 60, 0)], stop, clock=lambda: now[0], sleep=stopper)
     assert len(port.sent) == 1 and port.silenced == 1
     assert isinstance(midi_out.devices(), list)
+    # a stepper board: motors on channels 1-4, one note each, notes moved into C2-B5, offs only to the motor playing
+    ev = [(0, 0x95, 60, 100), (0, 0x95, 64, 100), (0, 0x9B, 96, 100),      # a chord on channel 6, a high note on 12
+          (0.5, 0x95, 67, 100), (0.5, 0x95, 30, 100),                      # five notes at once: the oldest is taken over
+          (1, 0x85, 60, 0), (1, 0x85, 64, 0), (1, 0x8B, 96, 0), (1, 0x85, 67, 0), (1, 0x85, 30, 0)]
+    out = midi_out.for_steppers(ev)
+    ons = [(st & 0x0F, p) for _t, st, p, _v in out if st & 0xF0 == 0x90]
+    offs = [(st & 0x0F, p) for _t, st, p, _v in out if st & 0xF0 == 0x80]
+    assert ons == [(0, 60), (1, 64), (2, 72), (3, 67), (0, 42)], ons      # (96 -> 72, 30 -> 42)
+    assert sorted(offs) == sorted([(1, 64), (2, 72), (3, 67), (0, 42)]), offs   # (60 was taken over: no off)
+    assert all(36 <= p <= 83 and st & 0x0F < 4 for _t, st, p, _v in out)
+    # a note-off arriving after the next note started on that motor does not stop it
+    late = midi_out.for_steppers([(0, 0x90, 60, 100), (0.5, 0x90, 62, 100), (0.6, 0x80, 60, 0), (1, 0x80, 62, 0)], motors=1)
+    assert [(t, st) for t, st, _p, _v in late] == [(0, 0x90), (0.5, 0x90), (1, 0x80)], late
     assert cc.fit_pitches([86, 88, 74]) == [74, 76, 62] and cc.fit_pitches([40]) == [64]
     assert set(cc.OCARINA_PITCH) == set(range(60, 77))
     assert all(cc.parse_notes(n) for n in cc.OCARINA_PITCH.values())

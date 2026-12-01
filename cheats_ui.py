@@ -494,6 +494,7 @@ class Page(ttk.Frame):
                 self.st_note.configure(text='Baud is a number, like 115200.')
                 return
             target = (*target, baud)
+            events = midi_out.for_steppers(events)      # (the board: motors on channels 1-4, notes it can play)
         self.stepper_stop()
         settings = nxsave.load_settings()
         keep = {'stepper_device': self.device.get(), 'stepper_baud': target[2] if target[0] == 'serial' else

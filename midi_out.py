@@ -151,6 +151,38 @@ def open_output(target):
     return Port(target[1]), 0.0
 
 
+# A stepper board (MidiSynth-style sketches) has one motor per MIDI channel 1-4, each playing one note: a second note
+# on a channel replaces the first, any note-off on it stops the motor, and notes above B5 may not start (the motor binds).
+MOTORS = 4
+STEPPER_LOW, STEPPER_HIGH = 36, 83          # C2 to B5: what the sketch plays without stalling
+
+
+def for_steppers(events, motors=MOTORS, low=STEPPER_LOW, high=STEPPER_HIGH):
+    """events [(seconds, status, pitch, velocity)] (in time order) remade for a stepper board: each note goes to a free
+    motor (channels 1 to motors; when all are busy, the one playing longest is taken over), moved by octaves into
+    low..high, and its note-off goes only to the motor still playing it."""
+    playing = [None] * motors                # per motor: (the note's own channel and pitch, its start, pitch played)
+    out = []
+    for at, status, pitch, velocity in events:
+        key = (status & 0x0F, pitch)
+        if status & 0xF0 == 0x90 and velocity:
+            while pitch < low:
+                pitch += 12
+            while pitch > high:
+                pitch -= 12
+            free = [m for m in range(motors) if playing[m] is None]
+            motor = free[0] if free else min(range(motors), key=lambda m: playing[m][1])
+            playing[motor] = (key, at, pitch)
+            out.append((at, 0x90 | motor, pitch, velocity))
+        elif status & 0xF0 in (0x80, 0x90):
+            for motor in range(motors):
+                if playing[motor] and playing[motor][0] == key:
+                    out.append((at, 0x80 | motor, playing[motor][2], 0))
+                    playing[motor] = None
+                    break
+    return out
+
+
 def play(port, events, stop, clock=time.perf_counter, sleep=time.sleep):
     """Sends events [(seconds, status, a, b)], in time order, until done or stop (a threading.Event) is set; then
     lets go of every note."""

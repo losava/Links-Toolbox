@@ -271,6 +271,138 @@ def from_fixed_notes(rows):
     return ' '.join(out)
 
 
+# -- MIDI files: the melody (the highest note at each start), fitted to the ocarina by octaves
+# The pitches the ocarina plays: each note's MIDI number with its bend, the smallest bend (ties to the lower note).
+OCARINA_PITCH = {60 + i: n for i, n in enumerate(
+    ('D--', 'D-', 'D', 'D+', 'F-', 'F', 'F+', 'F++', 'A-', 'A', 'A+', 'B', 'B+', 'D^-', 'D^', 'D^+', 'D^++'))}
+
+
+def read_midi(data):
+    """(notes, ticks_per_beat, first_tempo_bpm or None, names) from a Standard MIDI File's bytes. notes are
+    (start_tick, pitch, end_tick, part), part being (track, channel); names are the tracks' own names. Drums
+    (channel 10) are left out. ValueError for a file that is not MIDI."""
+    import struct
+    if data[:4] != b'MThd' or len(data) < 14:
+        raise ValueError('that is not a MIDI file')
+    _fmt, tracks, division = struct.unpack('>HHH', data[8:14])
+    if division & 0x8000 or not division:
+        raise ValueError('MIDI files timed in SMPTE frames are not read; save it with beats')
+    pos, notes, bpm, names = 8 + struct.unpack('>I', data[4:8])[0], [], None, {}
+    for track in range(tracks):
+        if data[pos:pos + 4] != b'MTrk':
+            break
+        end = pos + 8 + struct.unpack('>I', data[pos + 4:pos + 8])[0]
+        pos, tick, status, held = pos + 8, 0, 0, {}
+
+        def number():
+            nonlocal pos
+            value = 0
+            while True:
+                byte = data[pos]
+                pos += 1
+                value = (value << 7) | (byte & 0x7F)
+                if not byte & 0x80:
+                    return value
+        try:
+            while pos < end:
+                tick += number()
+                if data[pos] & 0x80:
+                    status = data[pos]
+                    pos += 1
+                if status == 0xFF:
+                    kind = data[pos]
+                    pos += 1
+                    size = number()
+                    if kind == 0x51 and size == 3 and bpm is None:
+                        bpm = 60_000_000 / int.from_bytes(data[pos:pos + 3], 'big')
+                    elif kind == 0x03 and track not in names:
+                        names[track] = data[pos:pos + size].decode('latin-1').strip()
+                    pos += size
+                elif status in (0xF0, 0xF7):
+                    pos += number()
+                else:
+                    kind, channel = status & 0xF0, status & 0x0F
+                    a = data[pos]
+                    b = data[pos + 1] if kind not in (0xC0, 0xD0) else 0
+                    pos += 1 if kind in (0xC0, 0xD0) else 2
+                    if channel == 9:
+                        continue
+                    if kind == 0x90 and b:
+                        held.setdefault((a, channel), []).append(tick)
+                    elif kind in (0x80, 0x90) and held.get((a, channel)):
+                        notes.append((held[(a, channel)].pop(0), a, tick, (track, channel)))
+        except IndexError:
+            raise ValueError('the MIDI file is cut short')
+        notes += [(t, a, tick, (track, ch)) for (a, ch), starts in held.items() for t in starts]
+        pos = end
+    if not notes:
+        raise ValueError('the MIDI file has no notes in it (drums are left out)')
+    return sorted(notes), division, bpm, names
+
+
+def midi_parts(data):
+    """The parts of a MIDI file that have notes: [(part, label)], the label naming the track and its note count. A
+    part named like a melody (melody, vocal, voice, lead) comes first, then the others, most notes first."""
+    notes, _per_beat, _bpm, names = read_midi(data)
+    import re
+    tune = lambda track: bool(re.search(r'melod|vocal|voice|lead|sing', names.get(track, ''), re.I))
+    counts = {}
+    for n in notes:
+        counts[n[3]] = counts.get(n[3], 0) + 1
+    return [((track, ch), f'{names.get(track) or f"Track {track + 1}"} (channel {ch + 1}): {n} notes')
+            for (track, ch), n in sorted(counts.items(), key=lambda kv: (not tune(kv[0][0]), -kv[1]))]
+
+
+def fit_pitches(pitches):
+    """Moves a melody by whole octaves so the most notes land in the ocarina's range (C4 to E5); a note still
+    outside is moved by octaves on its own."""
+    lo, hi = min(OCARINA_PITCH), max(OCARINA_PITCH)
+    shift = max(range(-60, 61, 12), key=lambda k: (sum(lo <= p + k <= hi for p in pitches), -abs(k)))
+    out = []
+    for p in pitches:
+        p += shift
+        while p < lo:
+            p += 12
+        while p > hi:
+            p -= 12
+        out.append(p)
+    return out
+
+
+MIDI_LONGEST = 4                  # beats a note may last; a longer gap after it becomes rests
+
+
+def midi_song(data, part=None):
+    """(notes, bpm) for a MIDI file (one part, or all of them): the highest note at each start (notes starting
+    within 1/8 of a beat count as one chord), fitted to the ocarina, each note's length the time to the next one (to
+    1/16 of a beat; a long gap is written as rests). bpm is the file's first tempo (120, MIDI's default, without)."""
+    raw, per_beat, bpm, _names = read_midi(data)
+    raw = [n for n in raw if part is None or n[3] == part]
+    if not raw:
+        raise ValueError('that part has no notes in it')
+    starts, last = {}, None
+    for start, pitch, end, _part in raw:
+        if last is not None and start - last < per_beat / 8:
+            start = last
+        last = start
+        if pitch > starts.get(start, (-1, 0))[0]:
+            starts[start] = (pitch, end)
+    ticks = sorted(starts)
+    pitches = fit_pitches([starts[t][0] for t in ticks])
+    out = []
+    for i, (t, p) in enumerate(zip(ticks, pitches)):
+        nxt = ticks[i + 1] if i + 1 < len(ticks) else t + max(per_beat, min(starts[t][1] - t, per_beat * 4))
+        beats = max(1, round((nxt - t) / per_beat * 16)) / 16
+        note, rest = OCARINA_PITCH[p], max(0.0, beats - MIDI_LONGEST)
+        beats -= rest
+        out.append(note if beats == 1 else f'{note}/{beats:g}')
+        while rest > 0:
+            chunk = min(rest, 16)
+            out.append(REST if chunk == 1 else f'{REST}/{chunk:g}')
+            rest -= chunk
+    return ' '.join(out), round(bpm) if bpm else 120
+
+
 def ocarina_hero_fetch(url, fetch):
     """(name, notes, bpm) for an Ocarina Hero song link, fetch(url) -> bytes doing the reading. The notes come with
     their beats from the song's own file; when that cannot be found, the page's button list (one note a beat)."""

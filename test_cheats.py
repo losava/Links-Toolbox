@@ -291,6 +291,44 @@ def test_ocarina_hero():
     assert cc.ocarina_hero_fetch('https://ocarinahero.app/song/tune/', get) == ('Test Tune', 'A B+ D', 99)
     site['https://ocarinahero.app/assets/tune.X1.js'] = site['https://ocarinahero.app/assets/tune.X1.js'].replace('`L`', '`A4`')
     assert cc.ocarina_hero_fetch('https://ocarinahero.app/song/tune/', get) == ('Test Tune', 'B+/0.5 A', 140)
+    # MIDI: tempo, the highest note of a chord, running status, drums left out, octaves fitted
+    import struct
+    def var(n):
+        out = [n & 0x7F]
+        while n > 127:
+            n >>= 7
+            out.insert(0, (n & 0x7F) | 0x80)
+        return bytes(out)
+    ev = (var(0) + bytes([0xFF, 0x51, 3]) + (60_000_000 // 140).to_bytes(3, 'big')
+          + var(0) + bytes([0x90, 60, 90]) + var(0) + bytes([67, 90])          # a chord (running status): G4 wins
+          + var(0) + bytes([0x99, 36, 100])                                   # a drum, left out
+          + var(240) + bytes([0x80, 60, 0]) + var(0) + bytes([0x80, 67, 0])
+          + var(0) + bytes([0x90, 81, 80]) + var(480) + bytes([0x90, 81, 0])  # A5 (note on, velocity 0 = off)
+          + var(0) + bytes([0xFF, 0x2F, 0]))
+    mid = b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev
+    assert cc.midi_song(mid) == ('F++/0.5 A', 140), cc.midi_song(mid)
+    assert [p for p, _l in cc.midi_parts(mid)] == [(0, 0)]                 # (the drum is not a part)
+    # two tracks: a long gap becomes rests; the part named MELODY is listed first; a part alone is read
+    def track(events):
+        return b'MTrk' + struct.pack('>I', len(events)) + events
+    named = lambda name: var(0) + bytes([0xFF, 0x03, len(name)]) + name
+    gap = named(b'Bass') + var(0) + bytes([0x91, 50, 90]) + var(480) + bytes([0x81, 50, 0]) \
+        + var(480 * 9) + bytes([0x91, 53, 90]) + var(480) + bytes([0x81, 53, 0])
+    tune = named(b'MELODY') + var(0) + bytes([0x92, 69, 90]) + var(960) + bytes([0x82, 69, 0])
+    two = b'MThd' + struct.pack('>IHHH', 6, 1, 2, 480) + track(gap) + track(tune)
+    assert [l for _p, l in cc.midi_parts(two)] == ['MELODY (channel 3): 1 notes', 'Bass (channel 2): 2 notes']
+    assert cc.midi_song(two, (0, 1)) == ('D/4 ./6 F', 120), cc.midi_song(two, (0, 1))
+    assert cc.midi_song(two, (1, 2)) == ('A/2', 120)
+    assert cc.parse_notes(cc.midi_song(two)[0])
+    assert cc.fit_pitches([86, 88, 74]) == [74, 76, 62] and cc.fit_pitches([40]) == [64]
+    assert set(cc.OCARINA_PITCH) == set(range(60, 77))
+    assert all(cc.parse_notes(n) for n in cc.OCARINA_PITCH.values())
+    for bad in (b'nope', mid[:30], b'MThd' + struct.pack('>IHHH', 6, 0, 1, 0xE728)):
+        try:
+            cc.midi_song(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
     print('ok ocarina hero')
 
 

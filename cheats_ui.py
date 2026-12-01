@@ -266,13 +266,15 @@ class Page(ttk.Frame):
         win.resizable(False, False)
         frm = ttk.Frame(win, padding=(16, 14))
         frm.pack(fill='both', expand=True)
-        ttk.Label(frm, text='Ocarina Hero song link (optional): paste one and press Get notes').pack(anchor='w')
+        ttk.Label(frm, text='Ocarina Hero song link (optional): paste one and press Get notes, or import a MIDI file').pack(anchor='w')
         get_row = ttk.Frame(frm)
         get_row.pack(fill='x', pady=(4, 10))
         url = tk.StringVar()
         ttk.Entry(get_row, textvariable=url, width=44).pack(side='left', fill='x', expand=True)
         get_btn = ttk.Button(get_row, text='Get notes')
         get_btn.pack(side='left', padx=(6, 0))
+        midi_btn = ttk.Button(get_row, text='Import MIDI...')
+        midi_btn.pack(side='left', padx=(6, 0))
         ttk.Label(frm, text='Name').pack(anchor='w')
         name = tk.StringVar()
         name_box = ttk.Entry(frm, textvariable=name, width=56)
@@ -318,6 +320,35 @@ class Page(ttk.Frame):
                 bpm_var.set(str(bpm))
             problem.configure(text=f'Got {len(found.split())} notes' + (f' at {bpm} BPM' if bpm else '') + ' from Ocarina Hero (thanks to its makers).')
         get_btn.configure(command=get_notes)
+
+        def import_midi(path=None):
+            from tkinter import filedialog
+            path = path or filedialog.askopenfilename(parent=win, title='Import a MIDI file',
+                                                      filetypes=[('MIDI files', '*.mid *.midi'), ('All files', '*.*')])
+            if not path:
+                return
+            try:
+                data = Path(path).read_bytes()
+                parts = control_client.midi_parts(data)
+                part = None
+                pick = getattr(sys.modules.get('mod_loader'), 'pick_one', None)
+                if len(parts) > 1 and pick:
+                    choice = pick(win, 'Which part is the melody?', ['All parts (the highest note at each time)']
+                                  + [label for _p, label in parts], [('all',)] + [p for p, _l in parts])
+                    if choice is None:
+                        return
+                    part = None if choice == ('all',) else choice
+                found, bpm = control_client.midi_song(data, part)
+            except (OSError, ValueError) as err:
+                problem.configure(text=f'Could not read that MIDI file: {err}')
+                return
+            if not name.get().strip():
+                name.set(Path(path).stem[:40])
+            notes_var.set(found)
+            bpm_var.set(str(bpm))
+            problem.configure(text=f'Got {len(found.split())} notes at {bpm} BPM from the MIDI file (its highest '
+                              'notes, moved by octaves to fit the ocarina).')
+        midi_btn.configure(command=import_midi)
 
         def ok(*_):
             if not name.get().strip():

@@ -123,17 +123,22 @@ class Page(ttk.Frame):
 
         st, st_body = theme.section(page, 'Stepper motors (MIDI out)')
         st.pack(fill='x', pady=(12, 0))
-        ttk.Label(st_body, text='Play songs on a MIDI device instead of the game: stepper motors through loopMIDI and '
-                  'Hairless MIDI-Serial (start those first), or any synth. No game connection needed.',
+        ttk.Label(st_body, text='Play songs on stepper motors instead of the game: pick your board\'s USB (COM) port '
+                  'and the baud its sketch reads MIDI at (close Hairless or the Arduino IDE first), or a MIDI device '
+                  'for a synth. No game connection needed.',
                   style='CardMuted.TLabel', justify='left').pack(anchor='w')
         self.st_hint = st_body.winfo_children()[-1]
         dev_row = ttk.Frame(st_body, style='Card.TFrame')
         dev_row.pack(fill='x', pady=(6, 0))
-        ttk.Label(dev_row, text='MIDI device', style='Card.TLabel').pack(side='left')
+        ttk.Label(dev_row, text='Play on', style='Card.TLabel').pack(side='left')
         self.device = tk.StringVar()
         self.device_box = ttk.Combobox(dev_row, textvariable=self.device, width=36, state='readonly')
         self.device_box.pack(side='left', padx=(8, 0))
         ttk.Button(dev_row, text='Refresh', command=self.refresh_devices).pack(side='left', padx=(6, 0))
+        ttk.Label(dev_row, text='Baud (USB)', style='Card.TLabel').pack(side='left', padx=(14, 0))
+        self.baud = tk.StringVar(value=str(nxsave.load_settings().get('stepper_baud') or 115200))
+        ttk.Combobox(dev_row, textvariable=self.baud, values=('115200', '57600', '38400', '31250', '9600'),
+                     width=8).pack(side='left', padx=(6, 0))
         st_acts = theme.FlowBar(st_body, style='Card.TFrame')
         st_acts.pack(fill='x', pady=(6, 0))
         theme.pill(st_acts, 'Play a MIDI file...', command=self.stepper_file, canvas_bg=theme.PANEL)
@@ -431,27 +436,39 @@ class Page(ttk.Frame):
 
     # -- stepper motors: songs on a MIDI output device
     def refresh_devices(self):
-        names = midi_out.devices()
+        """The list: each USB (COM) port first, then the MIDI output devices."""
+        self._targets = {(kind if port in kind else f'{port} ({kind})'): ('serial', port) for port, kind in midi_out.serial_ports()}
+        self._targets.update({f'MIDI: {name}': ('midi', i) for i, name in enumerate(midi_out.devices())})
+        names = list(self._targets)
         self.device_box.configure(values=names)
         saved = nxsave.load_settings().get('stepper_device')
         if self.device.get() not in names:
             self.device.set(saved if saved in names else (names[0] if names else ''))
         if not names:
-            self.st_note.configure(text='No MIDI output devices found. Start loopMIDI, then press Refresh.'
-                                   if os.name == 'nt' else 'MIDI out is for Windows for now.')
+            self.st_note.configure(text='Nothing to play on: plug in your board, then press Refresh.'
+                                   if os.name == 'nt' else 'Stepper motors are for Windows for now.')
 
     def _stepper_play(self, events, what):
-        names = list(self.device_box.cget('values'))
-        if self.device.get() not in names:
-            self.st_note.configure(text='Pick a MIDI device first (start loopMIDI, then press Refresh).')
+        target = self._targets.get(self.device.get())
+        if not target:
+            self.st_note.configure(text='Pick where to play first (plug in your board, then press Refresh).')
             return
+        if target[0] == 'serial':
+            try:
+                baud = int(self.baud.get())
+            except ValueError:
+                self.st_note.configure(text='Baud is a number, like 115200.')
+                return
+            target = (*target, baud)
         self.stepper_stop()
         settings = nxsave.load_settings()
-        if settings.get('stepper_device') != self.device.get():
-            nxsave.save_settings({**settings, 'stepper_device': self.device.get()})
-        self._stepper = midi_out.play_in_background(names.index(self.device.get()), events,
-                                                    lambda err: self._inbox.put(('stepper', err)))
-        self.st_note.configure(text=f'Playing {what} on {self.device.get()}.')
+        keep = {'stepper_device': self.device.get(), 'stepper_baud': target[2] if target[0] == 'serial' else
+                settings.get('stepper_baud')}
+        if any(settings.get(k) != v for k, v in keep.items()):
+            nxsave.save_settings({**settings, **keep})
+        self._stepper = midi_out.play_in_background(target, events, lambda err: self._inbox.put(('stepper', err)))
+        self.st_note.configure(text=f'Playing {what} on {self.device.get()}'
+                               + (' (starting in 2 seconds while the board restarts).' if target[0] == 'serial' else '.'))
 
     def stepper_stop(self):
         if self._stepper:

@@ -1,5 +1,6 @@
-"""Plays notes on a MIDI output device (Windows), for stepper motors or any synth: for example a loopMIDI port that
-Hairless MIDI-Serial forwards to an Arduino. Only note on/off and all-notes-off are sent."""
+"""Plays notes for stepper motors or any synth (Windows): straight to a board's USB COM port as MIDI bytes (an
+Arduino stepper sketch; no loopMIDI or Hairless needed), or to a MIDI output device. Only note on/off and
+all-notes-off are sent."""
 import os
 import threading
 import time
@@ -51,6 +52,105 @@ class Port:
             self._handle = None
 
 
+def serial_ports():
+    """The COM ports Windows has now, as (name, kind): ('COM3', 'USBSER000'). [] off Windows."""
+    if os.name != 'nt':
+        return []
+    import winreg
+    out = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DEVICEMAP\SERIALCOMM') as key:
+            i = 0
+            while True:
+                try:
+                    device, port, _type = winreg.EnumValue(key, i)
+                except OSError:
+                    break
+                out.append((str(port), device.rsplit('\\', 1)[-1]))
+                i += 1
+    except OSError:
+        pass
+    names = usb_names()
+    return sorted(((p, names.get(p, kind)) for p, kind in out), key=lambda p: (len(p[0]), p[0]))
+
+
+def usb_names():
+    """{'COM5': 'Arduino Uno (COM5)'}: the names Windows gives USB serial boards (Device Manager's)."""
+    import winreg
+    out = {}
+    for bus in ('USB', 'FTDIBUS'):
+        try:
+            root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf'SYSTEM\CurrentControlSet\Enum\{bus}')
+        except OSError:
+            continue
+        with root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                dev = winreg.EnumKey(root, i)
+                try:
+                    with winreg.OpenKey(root, dev) as d:
+                        for j in range(winreg.QueryInfoKey(d)[0]):
+                            inst = winreg.EnumKey(d, j)
+                            try:
+                                with winreg.OpenKey(d, inst + r'\Device Parameters') as p:
+                                    port = winreg.QueryValueEx(p, 'PortName')[0]
+                                with winreg.OpenKey(d, inst) as k:
+                                    out[port] = winreg.QueryValueEx(k, 'FriendlyName')[0]
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+    return out
+
+
+class SerialPort:
+    """A COM port sending MIDI bytes straight to a board (an Arduino stepper sketch reading MIDI at baud), as
+    Hairless MIDI-Serial would. Opening it restarts most Arduinos, so the caller waits READY seconds first."""
+    READY = 2.0
+
+    def __init__(self, name, baud=115200):
+        import ctypes
+        from ctypes import wintypes
+        self._k = ctypes.windll.kernel32
+        self._k.CreateFileW.restype = wintypes.HANDLE
+        handle = self._k.CreateFileW('\\\\.\\' + str(name), 0x40000000, 0, None, 3, 0, None)   # (write, open existing)
+        if handle in (None, wintypes.HANDLE(-1).value):
+            raise OSError(f'{name} could not be opened; is the board plugged in, or is another program '
+                          '(Hairless, the Arduino IDE) using it?')
+        self._handle = handle
+        dcb = (ctypes.c_ubyte * 28)()                 # (a DCB; BuildCommDCB fills its bit fields)
+        ctypes.c_uint32.from_buffer(dcb).value = 28
+        if not (self._k.GetCommState(handle, dcb)
+                and self._k.BuildCommDCBW(f'baud={int(baud)} parity=N data=8 stop=1', dcb)
+                and self._k.SetCommState(handle, dcb)):
+            self.close()
+            raise OSError(f'{name} would not take {baud} baud')
+
+    def send(self, status, a, b=0):
+        import ctypes
+        data = bytes([status, a]) if status & 0xF0 in (0xC0, 0xD0) else bytes([status, a, b])
+        done = ctypes.c_ulong()
+        self._k.WriteFile(self._handle, data, len(data), ctypes.byref(done), None)
+
+    def silence(self):
+        for channel in range(16):
+            self.send(0xB0 | channel, 123, 0)
+
+    def close(self):
+        if self._handle:
+            try:
+                self.silence()
+            finally:
+                self._k.CloseHandle(self._handle)
+                self._handle = None
+
+
+def open_output(target):
+    """target: ('midi', device index) or ('serial', 'COM3', baud). Returns (port, seconds to wait before playing)."""
+    if target[0] == 'serial':
+        return SerialPort(target[1], target[2]), SerialPort.READY
+    return Port(target[1]), 0.0
+
+
 def play(port, events, stop, clock=time.perf_counter, sleep=time.sleep):
     """Sends events [(seconds, status, a, b)], in time order, until done or stop (a threading.Event) is set; then
     lets go of every note."""
@@ -69,17 +169,18 @@ def play(port, events, stop, clock=time.perf_counter, sleep=time.sleep):
         port.silence()
 
 
-def play_in_background(index, events, done=None):
-    """Opens device index and plays events on a thread. Returns the stop Event (set it to stop). done(error or None)
-    is called on that thread at the end."""
+def play_in_background(target, events, done=None):
+    """Opens target (see open_output) and plays events on a thread. Returns the stop Event (set it to stop).
+    done(error or None) is called on that thread at the end."""
     stop = threading.Event()
 
     def work():
         error = None
         try:
-            port = Port(index)
+            port, ready = open_output(target)
             try:
-                play(port, events, stop)
+                if not stop.wait(ready):
+                    play(port, events, stop)
             finally:
                 port.close()
         except OSError as err:

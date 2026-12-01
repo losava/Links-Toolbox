@@ -242,7 +242,7 @@ It writes `share\Link Toolbox.zip`. Upload that to a GitHub release.
 | `mod_loader.pyw` | My Mods |
 | `gamebanana_ui.py` | The GameBanana page: the list, the pictures, and install |
 | `cheats_ui.py`, `control_client.py` | The Cheats & Song Player page and its client for Longshot's control bridge (also the ocarina songs, Ocarina Hero and MIDI reading) |
-| `midi_out.py` | Plays songs on a Windows MIDI output device (stepper motors through loopMIDI and Hairless, or any synth) |
+| `midi_out.py` | Plays songs on stepper motors: MIDI bytes straight to the board's USB COM port (no loopMIDI or Hairless), or a Windows MIDI output device |
 | `save_editor.pyw` | The save editor |
 | `nxsave.py` | Reads and writes the save files, finds the game and saves, reads entry names from the game files, and reads and writes SARC packs |
 | `oot_catalog.py` | The item list, and where hearts, magic, rupees, bags, bottles and keys are kept in a save |

@@ -101,6 +101,20 @@ def ask_ocarina_hero(parent, actions):
     return out.get('v')
 
 
+def _keep_setting(key, value):
+    settings = nxsave.load_settings()
+    if settings.get(key) != value:
+        nxsave.save_settings({**settings, key: value})
+
+
+def _date(path):
+    """A file's date (its last change), for sorting by newest; 0 when it can't be read."""
+    try:
+        return Path(path).stat().st_mtime
+    except OSError:
+        return 0
+
+
 def _tool(name):
     """mod_loader's small dialogs (ask_text, pick_one), when it is loaded."""
     return getattr(sys.modules.get('mod_loader'), name, None)
@@ -158,6 +172,10 @@ class Page(ttk.Frame):
                                     style='CardMuted.TLabel', justify='left')
         self.songs_hint.pack(anchor='w')
         self.songs_bar = theme.FlowBar(body, style='Card.TFrame')
+        self.songs_tools = theme.ListTools(body, self.songs_bar,
+                                           sort=nxsave.load_settings().get('sort_synth_songs') or 'A to Z',
+                                           on_sort=lambda v: _keep_setting('sort_synth_songs', v))
+        self.songs_tools.pack(anchor='w', pady=(6, 0))
         self.songs_bar.pack(fill='x', pady=(6, 0))
         self.song_btns = []
 
@@ -169,18 +187,15 @@ class Page(ttk.Frame):
         self.folder_label.pack(side='left')
         ttk.Button(row, text='Choose folder...', command=self.choose_folder).pack(side='left', padx=(10, 0))
         ttk.Button(row, text='Rescan', command=self.show_folder).pack(side='left', padx=(6, 0))
+        self.add_all_btn = ttk.Button(row, text='Add all to my songs', command=self.add_folder)
+        self.add_all_btn.pack(side='left', padx=(6, 0))
         self.folder_hint = ttk.Label(body, text='', style='CardMuted.TLabel', justify='left')
-        find = ttk.Frame(body, style='Card.TFrame')
-        self.folder_find = find
-        ttk.Label(find, text='Search', style='Card.TLabel').pack(side='left')
-        self.folder_search = tk.StringVar()
-        ttk.Entry(find, textvariable=self.folder_search, width=30).pack(side='left', padx=(8, 0))
-        self.folder_count = ttk.Label(find, text='', style='CardMuted.TLabel')
-        self.folder_count.pack(side='left', padx=(10, 0))
-        theme.on_typing(self.folder_search, self.filter_folder)
-        self._folder_names = []
         self.folder_hint.pack(anchor='w', pady=(6, 0))
         self.folder_bar = theme.FlowBar(body, style='Card.TFrame')
+        self.folder_find = theme.ListTools(body, self.folder_bar,
+                                           sort=nxsave.load_settings().get('sort_synth_folder') or 'A to Z',
+                                           on_sort=lambda v: _keep_setting('sort_synth_folder', v))
+        self._folder_rows = []                # (each folder button's song: {name, path, bpm?})
         self.folder_bar.pack(fill='x', pady=(6, 0))
         self.folder_btns = []
 
@@ -309,8 +324,8 @@ class Page(ttk.Frame):
         path = str(Path(path))
         if settings.get('midi_folder') != str(Path(path).parent):
             nxsave.save_settings({**settings, 'midi_folder': str(Path(path).parent)})
-        if self.play_path(path) and all(r['path'] != path for r in self.songs()):
-            self._keep(self.songs() + [{'name': Path(path).stem[:40], 'path': path}])
+        if self.play_path(path):
+            self.add_songs([{'name': Path(path).stem[:40], 'path': path}])
 
     # -- Your MIDI songs (kept in the settings)
     @staticmethod
@@ -334,8 +349,31 @@ class Page(ttk.Frame):
             b.bind('<Button-3>', lambda e, row=r, midi=midi: self._menu(e, [('Rename...', lambda: self.rename(row))]
                    + ([('Choose part...', lambda: self.choose_part(row['path']))] if midi else [])
                    + [('Delete', lambda: self.delete(row))]))
-        self.songs_bar._width = 0
-        self.songs_bar._layout(max(self.songs_bar.winfo_width(), 300))
+        self.songs_tools.set_items([(b, r['name'], i) for i, (b, r) in enumerate(zip(self.song_btns, rows))])
+
+    def add_songs(self, new):
+        """Adds songs ({name, path, bpm?}) to Your MIDI songs, leaving out any already there (the same file).
+        Returns how many were added."""
+        known = {os.path.normcase(r['path']) for r in self.songs()}
+        fresh = []
+        for row in new:
+            key = os.path.normcase(row['path'])
+            if key not in known:
+                known.add(key)
+                fresh.append(row)
+        if fresh:
+            self._keep(self.songs() + fresh)
+        return len(fresh)
+
+    def add_folder(self):
+        """Add all to my songs: every song in the song folder gets a button under Your MIDI songs (none twice)."""
+        if not self._folder_rows:
+            self.note.configure(text='Pick a song folder first.')
+            return
+        added = self.add_songs(self._folder_rows)
+        there = len(self._folder_rows) - added
+        self.note.configure(text=f'Added {added} song{"s" * (added != 1)} to Your MIDI songs'
+                            + (f' ({there} {"was" if there == 1 else "were"} there already).' if there else '.'))
 
     def _menu(self, event, items):
         menu = tk.Menu(self, tearoff=0, background=theme.PANEL, foreground=theme.TEXT,
@@ -385,7 +423,7 @@ class Page(ttk.Frame):
         """A button for each MIDI file in the song folder (looked at again on Rescan)."""
         for b in self.folder_btns:
             b.destroy()
-        self.folder_btns = []
+        self.folder_btns, self._folder_rows = [], []
         folder = nxsave.load_settings().get('synth_folder')
         self.folder_label.configure(text=folder or 'No folder picked yet')
         if not folder:
@@ -402,14 +440,12 @@ class Page(ttk.Frame):
             self.folder_hint.configure(text=f'That folder could not be read: {err}')
             return
         shown = files[:FOLDER_MAX]
-        self._folder_names = [p.stem.lower() for p in shown]
+        self._folder_rows = [{'name': p.stem[:40], 'path': str(p), 'date': _date(p)} for p in shown]
         self.folder_hint.configure(text=f'{len(files)} MIDI file{"s" * (len(files) != 1)}'
                                    + (f' (the first {FOLDER_MAX} shown)' if len(files) > FOLDER_MAX else '')
                                    + '. Right-click one to choose its part.')
         self.folder_btns = [theme.pill(self.folder_bar, p.stem[:40], command=lambda p=p: self.play_path(p),
                                        kind=1 + i % 3, canvas_bg=theme.PANEL) for i, p in enumerate(shown)]
-        for b, p in zip(self.folder_btns, shown):
-            b.bind('<Button-3>', lambda e, p=p: self._menu(e, [('Choose part...', lambda: self.choose_part(p))]))
         self._folder_done()
 
     def _show_ocarina_hero(self, folder):
@@ -420,7 +456,8 @@ class Page(ttk.Frame):
             self.folder_hint.configure(text=str(err))
             return
         shown = songs[:FOLDER_MAX]
-        self._folder_names = [(s['title'] + ' ' + s['subtitle']).lower() for s in shown]
+        self._folder_rows = [{'name': s['title'][:40], 'path': s['path'], 'bpm': s['bpm'], 'date': _date(s['path']),
+                              'find': s['title'] + ' ' + s['subtitle']} for s in shown]
         self.folder_hint.configure(text=f'{len(songs)} songs from your copy of Ocarina Hero'
                                    + (f' (the first {FOLDER_MAX} shown)' if len(songs) > FOLDER_MAX else '') + '.')
         self.folder_btns = [theme.pill(self.folder_bar, s['title'][:40], command=lambda s=s: self.play_hero_song(s),
@@ -428,23 +465,23 @@ class Page(ttk.Frame):
         self._folder_done()
 
     def _folder_done(self):
+        """The folder's buttons: right-click to add one to Your MIDI songs (and a MIDI file's part); search, sort."""
+        for b, r in zip(self.folder_btns, self._folder_rows):
+            items = [('Add to my songs', lambda r=r: self._add_one(r))]
+            if not r['path'].lower().endswith('.json'):
+                items.append(('Choose part...', lambda r=r: self.choose_part(r['path'])))
+            b.bind('<Button-3>', lambda e, items=items: self._menu(e, items))
         if self.folder_btns:
-            self.folder_find.pack(fill='x', pady=(6, 0), before=self.folder_bar)
+            self.folder_find.pack(anchor='w', pady=(6, 0), before=self.folder_bar)
         else:
             self.folder_find.pack_forget()
-        self.filter_folder()
+        self.folder_find.set_items([(b, r.get('find') or r['name'], r['date'])
+                                    for b, r in zip(self.folder_btns, self._folder_rows)])
 
-    def filter_folder(self):
-        """Shows only the folder's buttons whose name has every word typed in its Search box."""
-        words = self.folder_search.get().lower().split()
-        shown = 0
-        for button, name in zip(self.folder_btns, self._folder_names):
-            button._hidden = not all(w in name for w in words)
-            shown += not button._hidden
-        total = len(self.folder_btns)
-        self.folder_count.configure(text=f'{shown} of {total}' if words else '')
-        self.folder_bar._width = 0
-        self.folder_bar._layout(max(self.folder_bar.winfo_width(), 300))
+    def _add_one(self, row):
+        added = self.add_songs([{k: v for k, v in row.items() if k in ('name', 'path', 'bpm')}])
+        self.note.configure(text=f'Added "{row["name"]}" to Your MIDI songs.' if added else
+                            f'"{row["name"]}" is in Your MIDI songs already.')
 
     # -- ocarina songs
     def play_song(self):
@@ -468,15 +505,13 @@ class Page(ttk.Frame):
         key, picked = got
         if key == 'play':
             picked = picked[:1]
-        known = {r['path'] for r in self.songs()}
-        new = [{'name': s['title'][:40], 'path': s['path'], 'bpm': s['bpm']} for s in picked if s['path'] not in known]
-        if new:
-            self._keep(self.songs() + new)
+        added = self.add_songs([{'name': s['title'][:40], 'path': s['path'], 'bpm': s['bpm']} for s in picked])
         if key == 'play':
             self.play_hero_song(picked[0])
         else:
-            self.note.configure(text=f'Added {len(new)} song{"s" * (len(new) != 1)} to Your MIDI songs'
-                                + (f' ({len(picked) - len(new)} were there already).' if len(new) < len(picked) else '.'))
+            there = len(picked) - added
+            self.note.configure(text=f'Added {added} song{"s" * (added != 1)} to Your MIDI songs'
+                                + (f' ({there} {"was" if there == 1 else "were"} there already).' if there else '.'))
 
     def play_hero_song(self, song):
         try:

@@ -17,6 +17,12 @@ import theme
 OCARINA_HERO = 'https://ocarinahero.app/#catalog'
 
 
+def _keep_setting(key, value):
+    settings = nxsave.load_settings()
+    if settings.get(key) != value:
+        nxsave.save_settings({**settings, key: value})
+
+
 class Page(ttk.Frame):
     def __init__(self, master, loader):
         super().__init__(master)
@@ -75,13 +81,9 @@ class Page(ttk.Frame):
                           for i, (name, notes) in enumerate(control_client.SONGS)]
         self.yours_label = ttk.Label(oc_body, text='Your songs', style='CardTitle.TLabel')
         self.yours_bar = theme.FlowBar(oc_body, style='Card.TFrame')
-        self.yours_find = ttk.Frame(oc_body, style='Card.TFrame')       # (a search over your songs' buttons)
-        ttk.Label(self.yours_find, text='Search your songs', style='Card.TLabel').pack(side='left')
-        self.your_search = tk.StringVar()
-        ttk.Entry(self.yours_find, textvariable=self.your_search, width=30).pack(side='left', padx=(8, 0))
-        self.yours_count = ttk.Label(self.yours_find, text='', style='CardMuted.TLabel')
-        self.yours_count.pack(side='left', padx=(10, 0))
-        theme.on_typing(self.your_search, self.filter_your_songs)
+        self.yours_find = theme.ListTools(oc_body, self.yours_bar,              # (search and sort your songs)
+                                          sort=nxsave.load_settings().get('sort_ocarina_songs') or 'A to Z',
+                                          on_sort=lambda v: _keep_setting('sort_ocarina_songs', v))
         self.your_btns = []
         mine = ttk.Frame(oc_body, style='Card.TFrame')
         mine.pack(fill='x', pady=(8, 0))
@@ -268,24 +270,12 @@ class Page(ttk.Frame):
             self.yours_label.pack(anchor='w', pady=(10, 0), before=self._mine)
             self.yours_find.pack(anchor='w', pady=(4, 0), before=self._mine)
             self.yours_bar.pack(fill='x', pady=(4, 0), before=self._mine)
-            self.filter_your_songs()
+            self.yours_find.set_items([(b, r['name'], i) for i, (b, r) in enumerate(zip(self.your_btns, rows))])
         else:
             self.yours_label.pack_forget()
             self.yours_find.pack_forget()
             self.yours_bar.pack_forget()
         self.forget_btn.set_state('normal' if rows else 'disabled')
-
-    def filter_your_songs(self):
-        """Shows only your songs whose name has every word typed in Search your songs (all of them when it is empty)."""
-        words = self.your_search.get().lower().split()
-        shown = 0
-        for button, row in zip(self.your_btns, getattr(self, '_your_rows', [])):
-            button._hidden = not all(w in row['name'].lower() for w in words)
-            shown += not button._hidden
-        total = len(self.your_btns)
-        self.yours_count.configure(text=f'{shown} of {total}' if words else f'{total} song{"s" * (total != 1)}')
-        self.yours_bar._width = 0
-        self.yours_bar._layout(max(self.yours_bar.winfo_width(), 300))
 
     def song_menu(self, event, row):
         """A song of your own, right-clicked: Edit... or Delete."""

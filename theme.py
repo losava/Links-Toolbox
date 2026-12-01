@@ -883,6 +883,51 @@ def on_typing(var, run, wait=250):
     var.trace_add('write', later)
 
 
+class ListTools(ttk.Frame):
+    """Search and Sort over a FlowBar of buttons, with a count: buttons not matching are hidden, the rest put in the
+    order picked. set_items([(button, name, age)]): age is when it was added (bigger is newer), or a file's date."""
+    SORTS = ('A to Z', 'Z to A', 'Newest first', 'Oldest first')
+
+    def __init__(self, master, bar, sort='A to Z', on_sort=None):
+        super().__init__(master, style='Card.TFrame')
+        self.bar, self.items, self.on_sort = bar, [], on_sort
+        ttk.Label(self, text='Search', style='Card.TLabel').pack(side='left')
+        self.search = tk.StringVar()
+        ttk.Entry(self, textvariable=self.search, width=28).pack(side='left', padx=(8, 0))
+        ttk.Label(self, text='Sort', style='Card.TLabel').pack(side='left', padx=(14, 0))
+        self.sort = tk.StringVar(value=sort if sort in self.SORTS else self.SORTS[0])
+        ttk.Combobox(self, textvariable=self.sort, values=self.SORTS, width=13, state='readonly').pack(
+            side='left', padx=(6, 0))
+        self.count = ttk.Label(self, text='', style='CardMuted.TLabel')
+        self.count.pack(side='left', padx=(10, 0))
+        on_typing(self.search, self.apply)
+        self.sort.trace_add('write', lambda *_: (self.apply(), self.on_sort and self.on_sort(self.sort.get())))
+
+    def set_items(self, items):
+        self.items = list(items)
+        self.apply()
+
+    def apply(self):
+        words = self.search.get().lower().split()
+        how = self.sort.get()
+        if how in ('Newest first', 'Oldest first'):
+            ordered = sorted(self.items, key=lambda it: it[2], reverse=how == 'Newest first')
+        else:
+            ordered = sorted(self.items, key=lambda it: it[1].lower(), reverse=how == 'Z to A')
+        shown = 0
+        for button, name, _age in self.items:
+            button._hidden = not all(w in name.lower() for w in words)
+            shown += not button._hidden
+        total = len(self.items)
+        self.count.configure(text=f'{shown} of {total}' if words else f'{total} song{"s" * (total != 1)}')
+        self.bar._order = [it[0] for it in ordered]
+        self.bar._width = 0
+        try:
+            self.bar._layout(max(self.bar.winfo_width(), 300))
+        except tk.TclError:
+            pass
+
+
 def pill(parent, text, command=None, kind=0, state='normal', canvas_bg=None):
     """A pill button. kind 0 is the gold one; 1, 2 and 3 are the alternating tints used along a row."""
     fills = (None, mix(PANEL, GOLD, 0.22), mix(PANEL, SELECT, 0.45), mix(PANEL, HOVER, 0.8))

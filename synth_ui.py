@@ -16,6 +16,78 @@ MIDI_TYPES = ('.mid', '.midi')
 FOLDER_MAX = 500                 # buttons shown for one folder
 
 
+def ask_ocarina_hero(parent, actions):
+    """A window to search Ocarina Hero's songs in the player's own copy of it (its folder kept in the settings, asked
+    for the first time). actions: the buttons, [(label, key)]. Returns (key, song) or None when closed."""
+    from tkinter import filedialog
+    settings = nxsave.load_settings()
+    folder = settings.get('ocarina_hero_folder')
+    songs = None
+    while songs is None:
+        if not folder:
+            folder = filedialog.askdirectory(parent=parent, title='The ocarina-hero folder you downloaded')
+            if not folder:
+                return None
+        try:
+            songs = control_client.ocarina_hero_list(folder)
+        except ValueError as err:
+            from tkinter import messagebox
+            messagebox.showerror('Ocarina Hero songs', str(err), parent=parent)
+            folder = None
+    if settings.get('ocarina_hero_folder') != str(folder):
+        nxsave.save_settings({**nxsave.load_settings(), 'ocarina_hero_folder': str(folder)})
+
+    win = tk.Toplevel(parent)
+    win.title('Ocarina Hero songs')
+    win.transient(parent.winfo_toplevel())
+    win.configure(background=theme.BG)
+    frm = ttk.Frame(win, padding=(16, 14))
+    frm.pack(fill='both', expand=True)
+    ttk.Label(frm, text='Search').pack(anchor='w')
+    text = tk.StringVar()
+    entry = ttk.Entry(frm, textvariable=text, width=60)
+    entry.pack(fill='x', pady=(4, 8))
+    count = ttk.Label(frm, text='', foreground=theme.MUTED)
+    count.pack(anchor='w')
+    box = tk.Listbox(frm, height=18, width=70, activestyle='none', exportselection=False, background=theme.PANEL,
+                     foreground=theme.TEXT, selectbackground=theme.SELECT, selectforeground=theme.TEXT,
+                     highlightthickness=0, borderwidth=0, font=theme.FONT)
+    box.pack(fill='both', expand=True, pady=(4, 8))
+    shown = []
+
+    def refresh(*_):
+        shown[:] = control_client.search_songs(songs, text.get())
+        box.delete(0, 'end')
+        for s in shown:
+            box.insert('end', f'{s["title"]}  ·  {s["bpm"]} BPM' + (f'  ·  {s["subtitle"]}' if s['subtitle'] else ''))
+        if shown:
+            box.selection_set(0)
+        count.configure(text=f'{len(shown)} of {len(songs)} songs')
+    text.trace_add('write', refresh)
+    out = {}
+
+    def choose(key):
+        sel = box.curselection()
+        if sel:
+            out['v'] = (key, shown[sel[0]])
+            win.destroy()
+    row = ttk.Frame(frm)
+    row.pack(fill='x')
+    ttk.Button(row, text='Close', command=win.destroy).pack(side='right')
+    for label, key in reversed(actions):
+        ttk.Button(row, text=label, command=lambda k=key: choose(k)).pack(side='right', padx=(0, 6))
+    ttk.Label(row, text='Songs from your copy of Ocarina Hero (ocarinahero.app)', foreground=theme.MUTED).pack(side='left')
+    box.bind('<Double-Button-1>', lambda _e: choose(actions[0][1]))
+    win.bind('<Return>', lambda _e: choose(actions[0][1]))
+    win.bind('<Escape>', lambda _e: win.destroy())
+    refresh()
+    theme.center(win, parent.winfo_toplevel())
+    entry.focus_set()
+    win.grab_set()
+    parent.wait_window(win)
+    return out.get('v')
+
+
 def _tool(name):
     """mod_loader's small dialogs (ask_text, pick_one), when it is loaded."""
     return getattr(sys.modules.get('mod_loader'), name, None)
@@ -59,6 +131,7 @@ class Page(ttk.Frame):
         acts.pack(fill='x', pady=(6, 0))
         theme.pill(acts, 'Play a MIDI file...', command=self.play_file, canvas_bg=theme.PANEL)
         theme.pill(acts, 'Play a song...', command=self.play_song, kind=2, canvas_bg=theme.PANEL)
+        theme.pill(acts, 'Ocarina Hero songs...', command=self.play_ocarina_hero, kind=1, canvas_bg=theme.PANEL)
         theme.pill(acts, 'Play my notes', command=self.play_own, kind=2, canvas_bg=theme.PANEL)
         theme.pill(acts, 'Stop', command=self.stop, kind=3, canvas_bg=theme.PANEL)
         self.note = ttk.Label(body, text='', style='CardMuted.TLabel', justify='left')
@@ -321,6 +394,19 @@ class Page(ttk.Frame):
         row = pick(self, 'Play a song', [r[0] for r in rows], rows)
         if row is not None:
             self._play(control_client.notes_events(control_client.parse_notes(row[1]), row[2] or self.speed()), row[0])
+
+    def play_ocarina_hero(self):
+        """An Ocarina Hero song (searched in your copy of it), played from its own melody at its own BPM."""
+        got = ask_ocarina_hero(self, [('Play', 'play')])
+        if not got:
+            return
+        song = got[1]
+        try:
+            _notes, melody = control_client.ocarina_hero_file(song['path'])
+        except (OSError, ValueError, KeyError) as err:
+            self.note.configure(text=f'Could not read that song: {err}')
+            return
+        self._play(control_client.melody_events(melody, song['bpm']), song['title'])
 
     def speed(self):
         try:

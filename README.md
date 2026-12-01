@@ -127,6 +127,7 @@ Pick a song and Link plays it: the toolbox takes the ocarina out (D-pad left) an
 
 - **The game's songs:** a button for each of the twelve, from Zelda's Lullaby to the Prelude of Light.
 - **Your songs:** **Add song...** saves one as its own button, with its name, notes and **BPM**. Type the notes in (`D F A B D^`, with `A+`/`A-` for a semitone bend, `A++`/`A--` for a whole tone, `A/0.5` for half a beat and `.` for a rest), paste a song's link from [Ocarina Hero](https://ocarinahero.app/#catalog) and press **Get notes** (it reads that one song's notes, with their real timing, when you ask), or **Import MIDI...** (it takes the melody part you pick and fits it to the ocarina).
+- **Ocarina Hero songs...:** if you've downloaded [Ocarina Hero](https://github.com/ArielFalcon/ocarina-hero)'s source, point the toolbox at that folder once and search its songs by name: **Play** (Link plays it at its BPM) or **Add to my songs**. The songs are read from your copy; none ship with the toolbox.
 - **BPM:** a slider and a box. The timing follows the game's own frame rate, so a song keeps its speed however fast the game runs.
 - **Stop**, or press **B** in the game to put the ocarina away: the song stops at once and nothing else gets pressed. Long songs are sent in pieces (the game queues 256 presses at a time).
 
@@ -135,7 +136,7 @@ Its own tab: plays songs on stepper motors, with no game needed. Pick your board
 
 - **Play a MIDI file...:** the song as written (its real pitches and tempo changes), the part you pick or all of them. The file then gets a button under **Your MIDI songs**: right-click one to **Rename...**, **Choose part...** or **Delete** the button (the file stays).
 - **Song folder:** pick a folder of MIDI files and each one gets a button (**Rescan** picks up new files). Right-click one to choose its part.
-- **Play a song...** (the game's songs and your ocarina songs), **Play my notes** (with its own BPM), and **Stop** (it lets go of every note).
+- **Play a song...** (the game's songs and your ocarina songs), **Ocarina Hero songs...** (search your copy of Ocarina Hero's songs; they play from their original melody), **Play my notes** (with its own BPM), and **Stop** (it lets go of every note).
 - **Notes the motors play cleanly:** stepper motors shake on some speeds instead of singing. The toolbox moves each song as a whole to land on the notes the motors play cleanly (measured on the author's board: F4 to B5 and a few lower notes), and moves any rough note left to a clean octave.
 
 ![The Synth Player tab](docs/synth-player.png)
@@ -294,6 +295,6 @@ Link's Tool Box by **Cum_Dumpster**, released under the [MIT License](LICENSE).
 
 Made for [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot) (by MagicBeanDev and the Longshot contributors, a continuation of Hookshot by NotRexed). It also works with [Triforce](https://git.triforceproject.com/triforce/source). Neither is part of this project, and neither ships with it.
 
-The song player's Ocarina Hero support reads songs from [ocarinahero.app](https://ocarinahero.app/) (by ArielFalcon) only when you paste a link; none of its songs ship with the toolbox, and this project is not affiliated with it. The idea of playing songs for you comes from the Ocarina Player mod for the Switch emulators.
+The song player's Ocarina Hero support reads songs from [ocarinahero.app](https://ocarinahero.app/) (by ArielFalcon) only when you paste a link, or from your own download of its source; none of its songs ship with the toolbox, and this project is not affiliated with it. The idea of playing songs for you comes from the Ocarina Player mod for the Switch emulators.
 
 This is a fan-made tool, not affiliated with or endorsed by Nintendo. The source code in this repository contains no game files. The included mods are changed copies of a few game files, and are only in the release download. You need your own copy of the game.

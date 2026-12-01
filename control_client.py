@@ -446,6 +446,73 @@ def notes_events(notes, bpm=BPM):
     return sorted(events, key=lambda e: (e[0], e[1] == 0x90))
 
 
+# -- Ocarina Hero's songs from a copy of its source on this PC (the player's own download; nothing ships with the
+# toolbox): src/core/songs/catalogue-index.ts lists them, catalogue/<id>.json holds each one's notes.
+def ocarina_hero_songs_dir(folder):
+    """The songs folder inside a picked folder (the download itself, its src, ..., or songs): Path or None."""
+    from pathlib import Path
+    folder = Path(folder)
+    for sub in ('', 'songs', 'core/songs', 'src/core/songs'):
+        here = folder / sub if sub else folder
+        if (here / 'catalogue').is_dir():
+            return here
+    return None
+
+
+def ocarina_hero_list(folder):
+    """[{'id', 'title', 'subtitle', 'bpm', 'path'}] for the songs in a copy of Ocarina Hero, by title. ValueError when the
+    folder holds none."""
+    import re
+    songs = ocarina_hero_songs_dir(folder)
+    if songs is None:
+        raise ValueError('no Ocarina Hero songs there: pick the ocarina-hero folder you downloaded')
+    rows = []
+    try:
+        text = (songs / 'catalogue-index.ts').read_text(encoding='utf-8')
+        rows = json.loads(text[text.index('[', text.index('=')):text.rindex(']') + 1])
+    except (OSError, ValueError):
+        rows = []                     # (no index: the file names stand in for titles)
+    known = {r.get('id'): r for r in rows if isinstance(r, dict)}
+    out = []
+    for path in sorted((songs / 'catalogue').glob('*.json')):
+        r = known.get(path.stem, {})
+        title = r.get('title') or re.sub(r'^catalogue-', '', path.stem).replace('-', ' ').title()
+        bpm = r.get('tempoBpm')
+        out.append({'id': path.stem, 'title': str(title), 'subtitle': str(r.get('subtitle') or ''),
+                    'bpm': round(bpm) if isinstance(bpm, (int, float)) and bpm > 0 else BPM, 'path': str(path)})
+    if not out:
+        raise ValueError('no Ocarina Hero songs there: pick the ocarina-hero folder you downloaded')
+    return sorted(out, key=lambda r: r['title'].lower())
+
+
+def ocarina_hero_file(path):
+    """One song file: (its ocarina notes as this toolbox writes them, its melody [(midi, start_beat, beats)])."""
+    from pathlib import Path
+    doc = json.loads(Path(path).read_text(encoding='utf-8'))
+    rows = [(n['pitch'], int(n.get('bend') or 0), float(n['startBeat'])) for n in doc.get('fixedNotes') or []]
+    melody = [(int(n['midi']), float(n['startBeat']), float(n.get('durationBeats') or 0.5))
+              for n in doc.get('melody') or []]
+    if not rows:
+        raise ValueError('that song has no ocarina notes')
+    return from_fixed_notes(rows), melody
+
+
+def melody_events(melody, bpm=BPM):
+    """A melody [(midi, start_beat, beats)] as MIDI notes at bpm (its own pitches, for the Synth Player)."""
+    beat = 60 / max(20, min(400, bpm))
+    events = []
+    for midi, start, beats in melody:
+        events.append((start * beat, 0x90, midi, 100))
+        events.append(((start + max(beats, 0.05)) * beat, 0x80, midi, 0))
+    return sorted(events, key=lambda e: (e[0], e[1] == 0x90))
+
+
+def search_songs(songs, text):
+    """The songs whose title or subtitle has every word of text (any case, any order)."""
+    words = str(text or '').lower().split()
+    return [s for s in songs if all(w in (s['title'] + ' ' + s.get('subtitle', '')).lower() for w in words)]
+
+
 def ocarina_hero_fetch(url, fetch):
     """(name, notes, bpm) for an Ocarina Hero song link, fetch(url) -> bytes doing the reading. The notes come with
     their beats from the song's own file; when that cannot be found, the page's button list (one note a beat)."""

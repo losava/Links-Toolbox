@@ -102,6 +102,7 @@ class Page(ttk.Frame):
         self.stop_btn = theme.pill(acts, 'Stop', command=self.stop_song, kind=3, state='disabled',
                                    canvas_bg=theme.PANEL)
         theme.pill(acts, 'Add song...', command=self.save_song, kind=2, canvas_bg=theme.PANEL)
+        theme.pill(acts, 'Ocarina Hero songs...', command=self.ocarina_hero_songs, kind=1, canvas_bg=theme.PANEL)
         self.oc_note = ttk.Label(oc_body, text='', style='CardMuted.TLabel', justify='left')
         self.oc_note.pack(anchor='w', pady=(4, 0))
         self.forget_btn = theme.pill(acts, 'Forget a song...', command=self.forget_song, kind=3,
@@ -421,6 +422,28 @@ class Page(ttk.Frame):
         rows = [r for r in self.your_songs() if r['name'].lower() != name.lower()]
         self._keep_songs(rows + [{'name': name, 'notes': notes, 'bpm': bpm}])
         self.note.configure(text=f'Added "{name}".')
+
+    def ocarina_hero_songs(self):
+        """Searches Ocarina Hero's songs in your copy of it: Play (Link plays it at its BPM) or Add to my songs."""
+        import synth_ui
+        got = synth_ui.ask_ocarina_hero(self, [('Play', 'play'), ('Add to my songs', 'add')])
+        if not got:
+            return
+        key, song = got
+        try:
+            notes, _melody = control_client.ocarina_hero_file(song['path'])
+        except (OSError, ValueError, KeyError) as err:
+            self.oc_note.configure(text=f'Could not read that song: {err}')
+            return
+        if key == 'add':
+            name = song['title'][:40]
+            rows = [r for r in self.your_songs() if r['name'].lower() != name.lower()]
+            self._keep_songs(rows + [{'name': name, 'notes': notes, 'bpm': song['bpm']}])
+            self.oc_note.configure(text=f'Added "{name}" to your songs.')
+        elif not self.link or not self._allowed:
+            self.oc_note.configure(text='Connect to the game first (Start with cheats connection, then Connect).')
+        else:
+            self.play_song(notes, song['bpm'])
 
     def forget_song(self):
         rows = self.your_songs()

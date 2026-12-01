@@ -443,6 +443,39 @@ def test_ocarina_hero():
         except ValueError:
             continue
         raise AssertionError(bad)
+    # a copy of Ocarina Hero on this PC (a made-up two-song folder): the list, search, one song's notes and melody
+    import json, shutil
+    root = Path(tempfile.mkdtemp())
+    songs = root / 'src' / 'core' / 'songs'
+    (songs / 'catalogue').mkdir(parents=True)
+    (songs / 'catalogue-index.ts').write_text('export const CATALOGUE_INDEX = ' + json.dumps([
+        {'id': 'catalogue-tune-b', 'title': 'Zelda: Tune B', 'subtitle': 'Opening', 'tempoBpm': 139.98},
+        {'id': 'catalogue-tune-a', 'title': 'Alpha Song', 'subtitle': '', 'tempoBpm': 96}]) + ';\n', encoding='utf-8')
+    for name, fixed in (('catalogue-tune-a', [('A4', 0, 0), ('B4', 1, 0.5)]), ('catalogue-tune-b', [('D5', -1, 0)]),
+                        ('catalogue-tune-c', [('F4', 2, 0)])):
+        (songs / 'catalogue' / f'{name}.json').write_text(json.dumps({
+            'melody': [{'midi': 81, 'startBeat': 0, 'durationBeats': 0.5}, {'midi': 83, 'startBeat': 0.5, 'durationBeats': 1}],
+            'fixedNotes': [{'pitch': p, 'bend': b, 'startBeat': t, 'durationBeats': 0.5} for p, b, t in fixed]}),
+            encoding='utf-8')
+    for picked in (root, root / 'src', songs):
+        assert cc.ocarina_hero_songs_dir(picked) == songs
+    listed = cc.ocarina_hero_list(root)
+    assert [(x['title'], x['bpm']) for x in listed] == [('Alpha Song', 96), ('Tune C', 150), ('Zelda: Tune B', 140)], listed
+    assert [x['title'] for x in cc.search_songs(listed, 'tune ZELDA')] == ['Zelda: Tune B']
+    assert [x['title'] for x in cc.search_songs(listed, 'opening')] == ['Zelda: Tune B']
+    assert len(cc.search_songs(listed, '')) == 3
+    notes, melody = cc.ocarina_hero_file(listed[0]['path'])
+    assert notes == 'A/0.5 B+' and melody == [(81, 0.0, 0.5), (83, 0.5, 1.0)]
+    assert cc.melody_events(melody, 120) == [(0.0, 0x90, 81, 100), (0.25, 0x80, 81, 0), (0.25, 0x90, 83, 100),
+                                             (0.75, 0x80, 83, 0)]
+    try:
+        cc.ocarina_hero_list(root / 'src' / 'core')                 # (finds songs/catalogue below it)
+        cc.ocarina_hero_list(tempfile.mkdtemp())
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('an empty folder has no songs')
+    shutil.rmtree(root)
     print('ok ocarina hero')
 
 

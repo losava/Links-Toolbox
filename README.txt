@@ -246,7 +246,10 @@ Inventory tab to try them.
    Ocarina: pick a song and Link plays it (the toolbox takes the ocarina out
    and presses its buttons for you). The game's twelve songs have buttons;
    Add song... saves your own (type the notes, paste an ocarinahero.app song
-   link and press Get notes, or Import MIDI...), each with its BPM. Notes:
+   link and press Get notes, or Import MIDI...), each with its BPM.
+   Ocarina Hero songs... searches the songs in your own download of Ocarina
+   Hero's source (pick its folder once): Play, or Add to my songs. None of
+   its songs ship with the toolbox. Notes:
    D F A B D^ (D^ is the high D), A+ / A- bend a semitone, A++ / A-- a whole
    tone, A/0.5 is half a beat, . is a rest. Stop, or press B in the game, and
    the song stops at once.

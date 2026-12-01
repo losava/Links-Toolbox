@@ -132,7 +132,7 @@ Pick a song and Link plays it: the toolbox takes the ocarina out (D-pad left) an
 - **Stop**, or press **B** in the game to put the ocarina away: the song stops at once and nothing else gets pressed. Long songs are sent in pieces (the game queues 256 presses at a time).
 
 ### Synth Player
-Its own tab: plays songs on stepper motors, with no game needed. Pick your board's USB (COM) port (an Arduino shows by its name, like *USB-SERIAL CH340 (COM5)*) and the baud its sketch reads MIDI at (115200 by default), and the toolbox sends the MIDI notes itself, so loopMIDI and Hairless MIDI-Serial aren't needed. Close Hairless or the Arduino IDE first: only one program can use the port. A Windows MIDI device (for a synth) works too.
+Its own tab: plays songs on stepper motors, with no game needed. It is also an app of its own, [Stepper Synth Player](https://github.com/losava/Stepper-Synth-Player) (the same code: Link's Tool Box uses it from there), with the Arduino firmware for the board. Pick your board's USB (COM) port (an Arduino shows by its name, like *USB-SERIAL CH340 (COM5)*) and the baud its sketch reads MIDI at (115200 by default), and the toolbox sends the MIDI notes itself, so loopMIDI and Hairless MIDI-Serial aren't needed. Close Hairless or the Arduino IDE first: only one program can use the port. A Windows MIDI device (for a synth) works too.
 
 - **Play a MIDI file...:** the song as written (its real pitches and tempo changes), the part you pick or all of them. The file then gets a button under **Your MIDI songs** (never twice), with **Search** and **Sort** (A to Z, Z to A, newest or oldest added): right-click one to **Rename...**, **Choose part...** or **Delete** the button (the file stays).
 - **Song folder:** pick a folder of MIDI files, or your copy of Ocarina Hero, and each song gets a button, with **Search** and **Sort** (by name or file date). **Add all to my songs** puts them all under Your MIDI songs (none twice), or right-click one for **Add to my songs** (and a MIDI file's part). **Rescan** picks up new files.
@@ -262,8 +262,7 @@ It writes `share\Link Toolbox.zip`. Upload that to a GitHub release.
 | `mod_loader.pyw` | My Mods |
 | `gamebanana_ui.py` | The GameBanana page: the list, the pictures, and install |
 | `cheats_ui.py`, `control_client.py` | The Cheats & Song Player page and its client for Longshot's control bridge (also the ocarina songs, Ocarina Hero and MIDI reading) |
-| `synth_ui.py` | The Synth Player page: song buttons, the song folder, where to play |
-| `midi_out.py` | Plays songs on stepper motors: MIDI bytes straight to the board's USB COM port (no loopMIDI or Hairless), or a Windows MIDI output device |
+| `synth/` | [Stepper Synth Player](https://github.com/losava/Stepper-Synth-Player) (a git submodule: `git submodule update --init`): the Synth Player page (`synth_ui.py`), the songs and MIDI reading (`songs.py`), and playing to the board (`midi_out.py`) |
 | `save_editor.pyw` | The save editor |
 | `nxsave.py` | Reads and writes the save files, finds the game and saves, reads entry names from the game files, and reads and writes SARC packs |
 | `oot_catalog.py` | The item list, and where hearts, magic, rupees, bags, bottles and keys are kept in a save |

@@ -24,7 +24,8 @@ OUT = HERE / 'share' / 'Link Toolbox.zip'
 APP = ('toolbox.pyw', 'mod_loader.pyw', 'save_editor.pyw', 'nxsave.py', 'oot_catalog.py', 'jpeg_win.py',
        'size_table.py', 'pack_merge.py', 'byml_rw.py', 'theme.py', 'icons.py', 'updater.py', 'install.py', 'builds.py', 'busy.py',
        'code_mods.py', 'code_mods_ui.py', 'dragdrop.py', 'gamebanana_ui.py', 'longshot_launch.py',
-       'control_client.py', 'cheats_ui.py', 'midi_out.py', 'synth_ui.py')
+       'control_client.py', 'cheats_ui.py')
+SYNTH = ('synth_ui.py', 'songs.py', 'midi_out.py')     # (from the synth folder: Stepper Synth Player's, shared)
 INSTALL_BAT = '''@echo off
 rem Installs Link's Tool Box for this user (Start menu, Desktop, Windows Settings > Apps), or upgrades the installed one.
 start "" "%~dp0python\\pythonw.exe" "%~dp0app\\install.py"
@@ -176,6 +177,14 @@ exit 1
 '''
 
 
+def synth_file(name):
+    """One of the Synth Player's files, from the synth folder (git submodule update --init fills it)."""
+    path = HERE / 'synth' / name
+    if not path.is_file():
+        sys.exit(f'{path} is missing: run "git submodule update --init" (the synth folder is Stepper Synth Player)')
+    return path
+
+
 def build_linux():
     """share\\Link Toolbox (Linux).tar.gz: the scripts, the mods and Link Toolbox.sh (runnable), no Python inside."""
     import io
@@ -205,6 +214,8 @@ def build_linux():
             text(tar, 'LICENSE.txt', (HERE / 'LICENSE').read_text(encoding='utf-8'))
         for name in APP:
             text(tar, 'app/' + name, (HERE / name).read_text(encoding='utf-8'))
+        for name in SYNTH:
+            text(tar, 'app/' + name, synth_file(name).read_text(encoding='utf-8'))
         for name in OPTIONAL:
             if (HERE / name).is_file():
                 file(tar, HERE / name, 'app/' + name)
@@ -270,6 +281,8 @@ def main():
             z.write(HERE / 'LICENSE', root + 'LICENSE.txt')
         for name in APP:
             z.write(HERE / name, root + 'app/' + name)
+        for name in SYNTH:
+            z.write(synth_file(name), root + 'app/' + name)
         for name in OPTIONAL:
             if (HERE / name).is_file():
                 z.write(HERE / name, root + 'app/' + name)

@@ -403,7 +403,7 @@ def test_ocarina_hero():
     port, now[0] = FakePort(), 0.0
     stopper = lambda wait: (tick(wait), now[0] >= 0.5 and stop.set())
     midi_out.play(port, [(0, 0x90, 60, 100), (2.0, 0x80, 60, 0)], stop, clock=lambda: now[0], sleep=stopper)
-    assert len(port.sent) == 1 and port.silenced == 1
+    assert len(port.sent) == 2 and port.sent[-1][1] == 0x80 and port.silenced == 1      # (stopped: its note let go)
     assert isinstance(midi_out.devices(), list)
     # a stepper board: motors on channels 1-4, one note each, notes moved into C2-B5, offs only to the motor playing
     ev = [(0, 0x95, 60, 100), (0, 0x95, 64, 100), (0, 0x9B, 96, 100),      # a chord on channel 6, a high note on 12

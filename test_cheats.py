@@ -142,6 +142,23 @@ def test_parse_and_states():
     assert cc.warp_label({'index': 0, 'child': 'KokiriForest_Child', 'adult': 'KokiriForest_Adult'}) == 'Kokiri Forest'
     assert cc.warp_label({'index': 2, 'child': 'DekuTree_Child', 'adult': 'ForestTemple'}) == 'Deku Tree / Forest Temple'
     assert cc.warp_label({'index': 3}) == '3' and cc.warp_label(None) == ''
+    # the ocarina: notes to the bridge's timed presses
+    assert cc.parse_notes("b d' a, B d5 A") == ['B', 'D^', 'A', 'B', 'D^', 'A']
+    for bad in ('D Q', '', 'C'):
+        try:
+            cc.parse_notes(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+    steps = cc.song_steps(['B', 'D^', 'A'], 100)
+    assert steps[0] == {'buttons': 'LEFT', 'at': 0, 'frames': cc.NOTE_HOLD}
+    assert [x['buttons'] for x in steps[1:]] == ['Y', 'X', 'A']
+    assert [x['at'] for x in steps[1:]] == [cc.TAKE_OUT_WAIT, cc.TAKE_OUT_WAIT + cc.NOTE_GAP, cc.TAKE_OUT_WAIT + 2 * cc.NOTE_GAP]
+    slow = cc.song_steps(['D', 'F'], 50, take_out=False)
+    assert slow[0]['at'] == 0 and slow[1]['at'] == 2 * cc.NOTE_GAP
+    assert all(len(cc.parse_notes(notes)) >= 5 for _name, notes in cc.SONGS) and len(cc.SONGS) == 12
+    assert set(cc.NOTE_BUTTONS.values()) == {'L', 'R', 'A', 'Y', 'X'}
     ok, why = cc.cheats_available('Triforce', True)
     assert ok is False and 'Triforce' in why
     ok, why = cc.cheats_available('NX2navi', False)

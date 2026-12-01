@@ -58,6 +58,45 @@ class Page(ttk.Frame):
         self.age_btn = theme.pill(age_bar, 'Switch age', command=self.switch_age, kind=2, state='disabled',
                                  canvas_bg=theme.PANEL)
 
+        oc, oc_body = theme.section(page, 'Ocarina')
+        oc.pack(fill='x', pady=(12, 0))
+        ttk.Label(oc_body, text='Pick a song and Link plays it: the toolbox takes the ocarina out (D-pad left) and '
+                  'presses its buttons for you at the song\'s timing, as you would.', style='CardMuted.TLabel',
+                  justify='left').pack(anchor='w')
+        self.oc_hint = oc_body.winfo_children()[-1]
+        songs = theme.FlowBar(oc_body, style='Card.TFrame')
+        songs.pack(fill='x', pady=(6, 0))
+        self.song_btns = [theme.pill(songs, name, command=lambda n=notes: self.play_song(n), kind=1 + i % 3,
+                                     state='disabled', canvas_bg=theme.PANEL)
+                          for i, (name, notes) in enumerate(control_client.SONGS)]
+        mine = ttk.Frame(oc_body, style='Card.TFrame')
+        mine.pack(fill='x', pady=(8, 0))
+        ttk.Label(mine, text='Your own notes', style='Card.TLabel').pack(side='left')
+        self.own_notes = tk.StringVar(value='D F A B D^')
+        ttk.Entry(mine, textvariable=self.own_notes, width=34).pack(side='left', padx=(8, 0))
+        ttk.Label(mine, text='Tempo', style='Card.TLabel').pack(side='left', padx=(14, 0))
+        self.tempo = tk.StringVar(value='100 %')
+        ttk.Combobox(mine, textvariable=self.tempo, values=('100 %', '75 %', '50 %'), width=7,
+                     state='readonly').pack(side='left', padx=(6, 0))
+        self.take_out = tk.BooleanVar(value=True)
+        ttk.Checkbutton(mine, text='Take the ocarina out first', variable=self.take_out).pack(side='left', padx=(14, 0))
+        acts = theme.FlowBar(oc_body, style='Card.TFrame')
+        acts.pack(fill='x', pady=(6, 0))
+        self.own_btn = theme.pill(acts, 'Play my notes', command=self.play_own, state='disabled',
+                                  canvas_bg=theme.PANEL)
+        self.stop_btn = theme.pill(acts, 'Stop', command=self.stop_song, kind=3, state='disabled',
+                                   canvas_bg=theme.PANEL)
+        ttk.Label(oc_body, text='Check the notes (with the ocarina out): each button should play the note it '
+                  'names. Tell the toolbox\'s author if one is wrong.', style='CardMuted.TLabel',
+                  justify='left').pack(anchor='w', pady=(8, 0))
+        self.oc_check = oc_body.winfo_children()[-1]
+        tests = theme.FlowBar(oc_body, style='Card.TFrame')
+        tests.pack(fill='x', pady=(4, 0))
+        self.note_btns = [theme.pill(tests, f'{n.replace("^", " high")} ({control_client.NOTE_BUTTONS[n]})',
+                                     command=lambda n=n: self.play_notes([n], take_out=False), kind=2,
+                                     state='disabled', canvas_bg=theme.PANEL)
+                          for n in control_client.NOTES]
+
         warp, warp_body = theme.section(page, 'Warp')
         warp.pack(fill='x', pady=(12, 0))
         self.warp_hint = ttk.Label(warp_body, text='Connect to the game: a button for each place you can warp to '
@@ -69,7 +108,7 @@ class Page(ttk.Frame):
         self._allowed = False
         self.note = ttk.Label(warp_body, text='', style='CardMuted.TLabel', justify='left')
         self.note.pack(anchor='w', pady=(8, 0))
-        theme.watch_wrap(self, [self.why, self.note, self.warp_hint])
+        theme.watch_wrap(self, [self.why, self.note, self.warp_hint, self.oc_hint, self.oc_check])
         self.after(200, self._drain)
         self.refresh_availability()
 
@@ -130,6 +169,33 @@ class Page(ttk.Frame):
         if not self.link or not self._allowed:
             return
         self._ask('teleport', to=row.get('index'))
+
+    def play_notes(self, notes, take_out=None):
+        """Plays notes on the ocarina through the bridge (its timed presses); the reply comes at once (no wait)."""
+        if not self.link or not self._allowed:
+            return
+        try:
+            tempo = int(str(self.tempo.get()).split()[0])
+        except (ValueError, IndexError):
+            tempo = 100
+        steps = control_client.song_steps(notes, tempo, self.take_out.get() if take_out is None else take_out)
+        self._ask('sequence', steps=steps, units='frames', wait=False)
+
+    def play_song(self, text):
+        self.play_notes(control_client.parse_notes(text))
+
+    def play_own(self):
+        try:
+            notes = control_client.parse_notes(self.own_notes.get())
+        except ValueError as err:
+            self.note.configure(text=str(err))
+            return
+        self.play_notes(notes)
+
+    def stop_song(self):
+        """Lets go of every button the bridge holds or has queued (the song stops)."""
+        if self.link:
+            self._ask('release', all=True)
 
     def switch_age(self):
         if not self.link:
@@ -248,5 +314,5 @@ class Page(ttk.Frame):
     def _set_actions(self, on):
         self._allowed = bool(on)
         state = 'normal' if on else 'disabled'
-        for b in [self.age_btn] + self.warp_btns:
+        for b in [self.age_btn, self.own_btn, self.stop_btn] + self.warp_btns + self.song_btns + self.note_btns:
             b.set_state(state)

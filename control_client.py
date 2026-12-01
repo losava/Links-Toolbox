@@ -120,6 +120,57 @@ def warp_label(row):
     return child or adult or str(row.get('index', '?'))
 
 
+# -- the ocarina: songs played with the ocarina's own buttons, through the bridge's timed presses (as a player would)
+# The five notes, low to high, and the button that plays each (the remake's L R A Y X, as Ocarina Player gives them).
+NOTES = ('D', 'F', 'A', 'B', 'D^')
+NOTE_BUTTONS = {'D': 'L', 'F': 'R', 'A': 'A', 'B': 'Y', 'D^': 'X'}
+TAKE_OUT = 'LEFT'                 # (the D-pad's left takes the ocarina out)
+SONGS = (                         # (the game's own songs, by their notes)
+    ("Zelda's Lullaby", 'B D^ A B D^ A'),
+    ("Epona's Song", 'D^ B A D^ B A'),
+    ("Saria's Song", 'F A B F A B'),
+    ("Sun's Song", 'A F D^ A F D^'),
+    ('Song of Time', 'A D F A D F'),
+    ('Song of Storms', 'D F D^ D F D^'),
+    ('Minuet of Forest', 'D D^ B A B A'),
+    ('Bolero of Fire', 'F D F D A F A F'),
+    ('Serenade of Water', 'D F A A B'),
+    ('Nocturne of Shadow', 'B A A D B A F'),
+    ('Requiem of Spirit', 'D F D A F D'),
+    ('Prelude of Light', 'D^ A D^ A B D^'),
+)
+NOTE_GAP = 20                     # frames from one note to the next at 100 %
+NOTE_HOLD = 6                     # frames each button is held
+TAKE_OUT_WAIT = 50                # frames for Link to take the ocarina out before the first note
+
+
+def parse_notes(text):
+    """'D F A B D^' (also 'd5'/"D'" for the high D, commas or spaces between) -> the notes; ValueError naming a bad one."""
+    out = []
+    for raw in str(text or '').replace(',', ' ').split():
+        n = raw.strip().upper().replace("'", '^').replace('5', '^').replace('4', '')
+        if n not in NOTE_BUTTONS:
+            raise ValueError(f'"{raw}" is not a note: use D F A B D^ (D^ is the high D)')
+        out.append(n)
+    if not out:
+        raise ValueError('no notes: type them like D F A B D^')
+    return out
+
+
+def song_steps(notes, tempo=100, take_out=True):
+    """The bridge's sequence steps that play notes: the ocarina taken out first (optional), then each note's button
+    held NOTE_HOLD frames, NOTE_GAP frames apart (longer at a slower tempo)."""
+    gap = max(NOTE_HOLD + 2, round(NOTE_GAP * 100 / max(25, int(tempo))))
+    steps, at = [], 0
+    if take_out:
+        steps.append({'buttons': TAKE_OUT, 'at': 0, 'frames': NOTE_HOLD})
+        at = TAKE_OUT_WAIT
+    for n in notes:
+        steps.append({'buttons': NOTE_BUTTONS[n], 'at': at, 'frames': NOTE_HOLD})
+        at += gap
+    return steps
+
+
 def encode(req_id, cmd, **args):
     if cmd in FORBIDDEN or str(cmd).startswith('mem_'):
         raise ValueError('memory commands are not used')

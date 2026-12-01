@@ -443,6 +443,46 @@ def test_card_rows_stay_inside():
     print('ok card bounds')
 
 
+
+def test_update_watch():
+    """A mod installed from GameBanana remembers its source; a newer current file there is an update, an older,
+    the same or an archived one is not, and a mod not from GameBanana is never asked about."""
+    mod = load_pyw('mod_loader')
+    tmp = Path(tempfile.mkdtemp())
+    mod.MODS = tmp
+    for name in ('01-From GB', '02-Hand made', '03-Up to date'):
+        (tmp / name / 'romfs').mkdir(parents=True)
+    old = {'_idRow': 10, '_sFile': 'mod_v1.zip', '_sVersion': '1.0', '_tsDateAdded': 1000}
+    new = {'_idRow': 11, '_sFile': 'mod_v2.zip', '_sVersion': '2.0', '_tsDateAdded': 2000,
+           '_sDownloadUrl': 'https://x/2', '_aGame': {}}
+    mod.remember_gamebanana(tmp / '01-From GB', {'id': 555, 'name': 'From GB'}, old)
+    mod.remember_gamebanana(tmp / '03-Up to date', {'id': 777, 'name': 'Up to date'},
+                            {'_idRow': 30, '_sFile': 'u.zip', '_tsDateAdded': 3000})
+    src = mod.gamebanana_source(tmp / '01-From GB')
+    assert src['id'] == 555 and src['file_id'] == 10 and src['version'] == '1.0' and src['page'].endswith('/555')
+    assert mod.gamebanana_source(tmp / '02-Hand made') is None
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        mid = int(url.split('/Mod/')[1].split('?')[0])
+        files = {555: [dict(old, _sDownloadUrl='https://x/1', _bIsArchived=True), new],
+                 777: [{'_idRow': 30, '_sFile': 'u.zip', '_tsDateAdded': 3000, '_sDownloadUrl': 'https://x/u'}]}[mid]
+        return json.dumps({'_sName': f'mod {mid}', '_aFiles': files, '_aGame': {'_sName': 'Ocarina of Time'}}).encode()
+    found = mod.gamebanana_updates(['01-From GB', '02-Hand made', '03-Up to date'], fetch)
+    assert list(found) == ['01-From GB'] and found['01-From GB'][1]['_idRow'] == 11, found
+    assert found['01-From GB'][0]['id'] == 555
+    assert len(asked) == 2                     # (the hand-made mod is never looked up)
+    # an older or archived file is not an update
+    assert mod.newer_file({'file_id': 11, 'added': 2000}, {'files': [new]}) is None
+    assert mod.newer_file({'file_id': 9, 'added': 5000}, {'files': [new]}) is None
+    # offline: nothing found, no error
+    def down(url):
+        raise OSError('offline')
+    assert mod.gamebanana_updates(['01-From GB'], down) == {}
+    print('ok update watch')
+
+
 if __name__ == '__main__':
     test_urls_and_parse()
     test_lists_use_the_fake_fetch()
@@ -452,4 +492,5 @@ if __name__ == '__main__':
     test_more_and_blurbs()
     test_scroll_and_view_switch()
     test_card_rows_stay_inside()
+    test_update_watch()
     print('ok')

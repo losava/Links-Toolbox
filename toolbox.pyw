@@ -263,6 +263,8 @@ class Toolbox:
         actions = theme.FlowBar(inner, style='Banner.TFrame')
         actions.pack(fill='x', pady=(10, 0))
         self.home_play = theme.pill(actions, 'Play', command=self.home_play_go, canvas_bg=theme.PANEL)
+        self.home_cheats = theme.pill(actions, 'Start with cheats connection', command=self.home_cheats_go, kind=1,
+                                      canvas_bg=theme.PANEL)
         self.launch_btn = theme.pill(actions, 'Open Longshot Launcher', command=self.open_longshot_launcher,
                                     kind=2, canvas_bg=theme.PANEL)
         self.switch_btn = theme.pill(actions, 'Switch game version', command=self.pick_game_version,
@@ -326,6 +328,15 @@ class Toolbox:
         if self.mods.play_btn.instate(['disabled']):
             return
         self.mods.play()
+
+    def home_cheats_go(self):
+        """The Cheats page's Start with cheats connection, from Home: unsaved mod changes saved first, as Play does."""
+        if self.home_cheats.instate(['disabled']):
+            return
+        if self.mods.dirty and not self.mods.save():
+            return
+        self.show('cheats')
+        self.cheats.start_with_cheats()
 
     def home_play_why(self):
         if self.home_play.instate(['disabled']):
@@ -570,6 +581,12 @@ class Toolbox:
         elif disabled and nxsave.blocking_game():
             why = 'The game is running. Close it before Play, or tick Save while the game runs on My Mods.'
         self.home_why.configure(text=why)
+        try:                # (Longshot Launcher builds only, and not when Play can't start the game either)
+            self.cheats.refresh_availability()
+            self.home_cheats.set_state('disabled' if disabled or self.cheats.start_btn.instate(['disabled'])
+                                       else 'normal')
+        except (tk.TclError, AttributeError):
+            pass
         self._refresh_launch()
 
     def _fit_window(self):

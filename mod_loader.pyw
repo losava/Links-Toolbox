@@ -487,7 +487,8 @@ def gamebanana_mod(url, fetch=None):
     if doc.get('_bIsPrivate') or doc.get('_bIsTrashed') or doc.get('_bIsWithheld'):
         raise ValueError(f'{doc["_sName"]} is private, withheld or deleted on GameBanana.')
     files = [f for f in doc.get('_aFiles') or [] if isinstance(f, dict) and f.get('_sDownloadUrl') and f.get('_sFile')]
-    return {'name': doc['_sName'], 'game': (doc.get('_aGame') or {}).get('_sName', ''), 'files': files}
+    return {'id': int(m.group(1)), 'name': doc['_sName'], 'game': (doc.get('_aGame') or {}).get('_sName', ''),
+            'files': files}
 
 
 def gamebanana_files(info):
@@ -528,6 +529,56 @@ def gamebanana_download(f, folder, download=None):
         dest.unlink()
         raise ValueError('the download is not the file GameBanana lists (its checksum differs): try again.')
     return dest
+
+
+GB_SOURCE = 'gamebanana.json'      # (in a mod's folder, beside romfs: the GameBanana mod and file it came from)
+GB_RECHECK = 3 * 3600               # (seconds between looks for updates)
+
+
+def gamebanana_source(folder):
+    """{'id', 'name', 'page', 'file', 'file_id', 'version', 'added'} of a mod installed from GameBanana, else None."""
+    import json
+    try:
+        d = json.loads((Path(folder) / GB_SOURCE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and d.get('id') else None
+
+
+def remember_gamebanana(folder, info, f):
+    """Notes in the mod's folder which GameBanana mod and file it was installed from, so updates can be found."""
+    import json
+    (Path(folder) / GB_SOURCE).write_text(json.dumps({
+        'id': info['id'], 'name': info['name'], 'page': f'https://gamebanana.com/mods/{info["id"]}',
+        'file': f.get('_sFile', ''), 'file_id': f.get('_idRow'), 'version': f.get('_sVersion') or '',
+        'added': f.get('_tsDateAdded') or 0}, indent=1) + '\n', encoding='utf-8')
+
+
+def newer_file(source, info):
+    """GameBanana's newest current file of the mod when it is newer than the one it was installed from, else None."""
+    files = gamebanana_files(info)
+    if not files or files[0].get('_idRow') == source.get('file_id'):
+        return None
+    top = files[0]
+    return top if (top.get('_tsDateAdded') or 0) > (source.get('added') or 0) else None
+
+
+def gamebanana_updates(folders, fetch=None):
+    """{folder: (info, newer file)} for the mods in MODS installed from GameBanana that have a newer file there.
+    A mod GameBanana can't be asked about now (offline, private, deleted) is left out."""
+    out = {}
+    for folder in folders:
+        source = gamebanana_source(MODS / folder)
+        if not source:
+            continue
+        try:
+            info = gamebanana_mod(source.get('page') or f'https://gamebanana.com/mods/{source["id"]}', fetch)
+        except (ValueError, OSError):
+            continue
+        f = newer_file(source, info)
+        if f is not None:
+            out[folder] = (info, f)
+    return out
 
 
 def is_generator(src, depth=2):
@@ -748,6 +799,10 @@ class App(ttk.Frame):
         self.problems = 0
         self.dirty = False
         self.on_filled = None          # (the toolbox's Home page redraws from this list)
+        self.gb_updates = {}           # (mod name -> (GameBanana info, its newer file)) for mods installed from there
+        self._gb_checked = 0
+        self._gb_result = None
+        self.last_added = []
         self.find_var = tk.StringVar()
 
         top = ttk.Frame(self, padding=(10, 10, 10, 4))
@@ -830,8 +885,11 @@ class App(ttk.Frame):
         theme.PillButton(move, text='Up', command=lambda: self.move(-1)).pack(side='left', padx=(0, 4))
         theme.PillButton(move, text='Down', fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
                          command=lambda: self.move(1)).pack(side='left')
-        theme.PillButton(detail, text='Open this mod', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
-                         command=self.open_selected).pack(fill='x', pady=(4, 0))
+        self.open_btn = theme.PillButton(detail, text='Open this mod', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                                         command=self.open_selected)
+        self.open_btn.pack(fill='x', pady=(4, 0))
+        self.update_btn = theme.PillButton(detail, text='Update from GameBanana', primary=True,
+                                           command=self.update_from_gamebanana)
         ttk.Label(detail, text='The lower mod wins when two mods replace the same file. Press Save to keep this.',
                   foreground=theme.MUTED, wraplength=260, justify='left').pack(anchor='w', pady=(10, 0))
         if os.name == 'nt':
@@ -896,6 +954,7 @@ class App(ttk.Frame):
             return
         self.mods = scan()
         self.dirty = False
+        self.after_idle(self.check_gamebanana)
         self.where['text'] = f'Mods in {MODS}'
         self.fill_games()
         self.fill()
@@ -987,6 +1046,9 @@ class App(ttk.Frame):
                          (f'; {state}' if state else '') if m.on else state)
             elif m.loads and m.exefs:
                 state = 'its exefs part (Switch code) is skipped' + (f'; {state}' if state else '')
+            if m.name in self.gb_updates:
+                v = self.gb_updates[m.name][1].get('_sVersion')
+                state = f'update on GameBanana{f" (version {v})" if v else ""}' + (f'; {state}' if state else '')
             self.row_notes[i] = state
             if tag == 'clash':
                 self.clash_rows.add(i)
@@ -1003,6 +1065,9 @@ class App(ttk.Frame):
             text += f'   -   {problems} lose files or pack members to another mod (red)'
         if self.dirty:
             text += '   -   not saved'
+        if self.gb_updates:
+            n = len(self.gb_updates)
+            text += f'   -   {n} mod{"s have" if n > 1 else " has"} an update on GameBanana'
         busy = running()
         if busy:
             text += f'   -   {", ".join(busy)} is running: close it before saving (or tick Save while the game runs)'
@@ -1054,6 +1119,7 @@ class App(ttk.Frame):
             self.detail_folder['text'] = ''
             self.detail_files['text'] = ''
             self.note['text'] = 'The list is every mod in this folder. On, off and order are kept when you press Save.'
+            self.update_btn.pack_forget()
             return
         m = self.mods[i]
         on = m.on and m.loads
@@ -1062,7 +1128,14 @@ class App(ttk.Frame):
         self.detail_badge.configure(foreground=theme.GOLD if on else theme.DIM)
         self.detail_folder['text'] = m.folder
         n = len(m.files)
-        self.detail_files['text'] = f'{n} game file{"s" if n != 1 else ""}'
+        source = gamebanana_source(MODS / m.folder)
+        self.detail_files['text'] = f'{n} game file{"s" if n != 1 else ""}' + (
+            f'\nFrom GameBanana: {source.get("file") or source.get("name")}'
+            + (f' (version {source["version"]})' if source.get('version') else '') if source else '')
+        if m.name in self.gb_updates:
+            self.update_btn.pack(fill='x', pady=(4, 0), after=self.open_btn)
+        else:
+            self.update_btn.pack_forget()
         extra = '\n'.join(t for t in (self.row_notes.get(i, ''), NOTES.get(m.name, ''), self.pack_notes.get(m.name, ''),
                                       PATCH_WHY if m.patches else
                                       ELSEWHERE_WHY.format(build=PATCH_BUILD.name) if m.elsewhere else
@@ -1073,6 +1146,43 @@ class App(ttk.Frame):
         if self.tree.exists(str(i)):
             clash = 'clash' in (self.tree.item(str(i), 'tags') or ())
         self.note.configure(foreground=theme.ERROR if clash else theme.SOFT)
+
+    def check_gamebanana(self, force=False):
+        """In the background: which mods installed from GameBanana have a newer file there (at most every
+        GB_RECHECK seconds, or now with force). The list shows them when the answer comes."""
+        import threading
+        import time
+        folders = [m.folder for m in self.mods if gamebanana_source(MODS / m.folder)]
+        if not folders or self._gb_result is not None or (not force and time.time() - self._gb_checked < GB_RECHECK):
+            return
+        self._gb_checked = time.time()
+        box = self._gb_result = []
+
+        def work():
+            try:
+                box.append(gamebanana_updates(folders))
+            except Exception:
+                box.append({})
+        threading.Thread(target=work, daemon=True).start()
+        self.after(500, self._gb_done)
+
+    def _gb_done(self):
+        box = self._gb_result
+        if not box:
+            self.after(500, self._gb_done)
+            return
+        self._gb_result = None
+        names = {m.folder: m.name for m in self.mods}
+        self.gb_updates = {names[f]: v for f, v in box[0].items() if f in names}
+        self.fill(self.selected())
+
+    def update_from_gamebanana(self):
+        """The selected mod's newer file from GameBanana: the same checked download and import, replacing it."""
+        i = self.selected()
+        if i is None or i >= len(self.mods) or self.mods[i].name not in self.gb_updates:
+            return
+        info, f = self.gb_updates[self.mods[i].name]
+        self.import_gamebanana_info(info, chosen=f)
 
     def open_selected(self):
         i = self.selected()
@@ -1256,6 +1366,7 @@ class App(ttk.Frame):
             self.reload()
             return False
         self.mods = scan()
+        self.last_added = list(added) + list(replaced)
         self.dirty = bool(added or replaced)
         self.fill()
         if added or replaced:
@@ -1385,9 +1496,19 @@ class App(ttk.Frame):
         if not messagebox.askyesno('From a link', f'Downloaded:\n{path}\n\nImport it now?', parent=self):
             self.status['text'] += f'   -   downloaded {path.name} (not imported): it is in {folder}'
             return
+        self.last_added = []
         if not self.add_paths([str(path)]):
             messagebox.showinfo('From a link', f'{path.name} was not imported, so it is kept:\n{path}', parent=self)
             return
+        names = {n.lower() for n in self.last_added}
+        for m in self.mods:
+            if m.name.lower() in names:
+                try:
+                    remember_gamebanana(MODS / m.folder, info, f)
+                except OSError:
+                    pass
+                self.gb_updates.pop(m.name, None)
+        self.fill(self.selected())
         if messagebox.askyesno('From a link', f'{path.name} is imported.\n\nDelete the downloaded file?\n{path}',
                                parent=self):
             try:

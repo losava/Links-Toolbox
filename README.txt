@@ -163,7 +163,8 @@ Inventory tab to try them.
  THE PAGES
 -------------------------------------------------------------------------------
 
- The sidebar is Home, My Mods, GameBanana, Save editor, Cheats & Song Player, and Settings.
+ The sidebar is Home, My Mods, GameBanana, Save editor, Cheats & Song Player,
+ Synth Player, and Settings.
  Settings holds Folders, Look and Updates.
 
  HOME
@@ -250,12 +251,17 @@ Inventory tab to try them.
    tone, A/0.5 is half a beat, . is a rest. Stop, or press B in the game, and
    the song stops at once.
 
-   Synth Player (stepper motors): plays songs on stepper motors with no game
-   connection. Pick your board's USB (COM) port and baud (115200 by
-   default); the toolbox sends the MIDI notes itself, so loopMIDI and
-   Hairless aren't needed (close them and the Arduino IDE first). Play a
-   MIDI file... plays a song as written; Play a song... plays the game's
-   songs and yours. A Windows MIDI device (a synth) works too.
+
+ SYNTH PLAYER
+   Plays songs on stepper motors with no game needed. Pick your board's USB
+   (COM) port and baud (115200 by default); the toolbox sends the MIDI notes
+   itself, so loopMIDI and Hairless aren't needed (close them and the
+   Arduino IDE first). Play a MIDI file... plays a song as written and gives
+   it a button under Your MIDI songs (right-click: Rename, Choose part,
+   Delete). Song folder: every MIDI file in a folder you pick gets a button.
+   Play a song... plays the game's songs and your ocarina songs. Songs are
+   moved onto the notes the motors play cleanly. A Windows MIDI device (a
+   synth) works too.
 
  SAVE EDITOR
    Pick the Game at the top (Triforce, NX2navi or Longshot: each keeps its

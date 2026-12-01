@@ -11,7 +11,6 @@ from pathlib import Path
 from tkinter import ttk
 
 import control_client
-import midi_out
 import nxsave
 import theme
 
@@ -123,35 +122,6 @@ class Page(ttk.Frame):
                                      state='disabled', canvas_bg=theme.PANEL)
                           for n in control_client.NOTES]
 
-        st, st_body = theme.section(page, 'Synth Player (stepper motors)')
-        st.pack(fill='x', pady=(12, 0))
-        ttk.Label(st_body, text='Play songs on stepper motors instead of the game: pick your board\'s USB (COM) port '
-                  'and the baud its sketch reads MIDI at (close Hairless or the Arduino IDE first), or a MIDI device '
-                  'for a synth. No game connection needed.',
-                  style='CardMuted.TLabel', justify='left').pack(anchor='w')
-        self.st_hint = st_body.winfo_children()[-1]
-        dev_row = ttk.Frame(st_body, style='Card.TFrame')
-        dev_row.pack(fill='x', pady=(6, 0))
-        ttk.Label(dev_row, text='Play on', style='Card.TLabel').pack(side='left')
-        self.device = tk.StringVar()
-        self.device_box = ttk.Combobox(dev_row, textvariable=self.device, width=36, state='readonly')
-        self.device_box.pack(side='left', padx=(8, 0))
-        ttk.Button(dev_row, text='Refresh', command=self.refresh_devices).pack(side='left', padx=(6, 0))
-        ttk.Label(dev_row, text='Baud (USB)', style='Card.TLabel').pack(side='left', padx=(14, 0))
-        self.baud = tk.StringVar(value=str(nxsave.load_settings().get('stepper_baud') or 115200))
-        ttk.Combobox(dev_row, textvariable=self.baud, values=('115200', '57600', '38400', '31250', '9600'),
-                     width=8).pack(side='left', padx=(6, 0))
-        st_acts = theme.FlowBar(st_body, style='Card.TFrame')
-        st_acts.pack(fill='x', pady=(6, 0))
-        theme.pill(st_acts, 'Play a MIDI file...', command=self.stepper_file, canvas_bg=theme.PANEL)
-        theme.pill(st_acts, 'Play a song...', command=self.stepper_song, kind=2, canvas_bg=theme.PANEL)
-        theme.pill(st_acts, 'Play my notes', command=self.stepper_own, kind=2, canvas_bg=theme.PANEL)
-        theme.pill(st_acts, 'Stop', command=self.stepper_stop, kind=3, canvas_bg=theme.PANEL)
-        self.st_note = ttk.Label(st_body, text='', style='CardMuted.TLabel', justify='left')
-        self.st_note.pack(anchor='w', pady=(6, 0))
-        self._stepper = None              # the playing song's stop Event
-        self.refresh_devices()
-
         warp, warp_body = theme.section(page, 'Warp')
         warp.pack(fill='x', pady=(12, 0))
         self.warp_hint = ttk.Label(warp_body, text='Connect to the game: a button for each place you can warp to '
@@ -164,7 +134,7 @@ class Page(ttk.Frame):
         self.note = ttk.Label(warp_body, text='', style='CardMuted.TLabel', justify='left')
         self.note.pack(anchor='w', pady=(8, 0))
         theme.watch_wrap(self, [self.why, self.note, self.warp_hint, self.oc_hint, self.oc_check, self.oc_notation,
-                                self.st_hint, self.st_note, self.oc_note])
+                                self.oc_note])
         self._show_your_songs()
         self.after(200, self._drain)
         self.refresh_availability()
@@ -468,96 +438,6 @@ class Page(ttk.Frame):
         if self.link:
             self._ask('release', all=True)
 
-    # -- stepper motors: songs on a MIDI output device
-    def refresh_devices(self):
-        """The list: each USB (COM) port first, then the MIDI output devices."""
-        self._targets = {(kind if port in kind else f'{port} ({kind})'): ('serial', port) for port, kind in midi_out.serial_ports()}
-        self._targets.update({f'MIDI: {name}': ('midi', i) for i, name in enumerate(midi_out.devices())})
-        names = list(self._targets)
-        self.device_box.configure(values=names)
-        saved = nxsave.load_settings().get('stepper_device')
-        if self.device.get() not in names:
-            self.device.set(saved if saved in names else (names[0] if names else ''))
-        if not names:
-            self.st_note.configure(text='Nothing to play on: plug in your board, then press Refresh.'
-                                   if os.name == 'nt' else 'Stepper motors are for Windows for now.')
-
-    def _stepper_play(self, events, what):
-        target = self._targets.get(self.device.get())
-        if not target:
-            self.st_note.configure(text='Pick where to play first (plug in your board, then press Refresh).')
-            return
-        if target[0] == 'serial':
-            try:
-                baud = int(self.baud.get())
-            except ValueError:
-                self.st_note.configure(text='Baud is a number, like 115200.')
-                return
-            target = (*target, baud)
-            events = midi_out.for_steppers(events)      # (the board: motors on channels 1-4, notes it can play)
-        self.stepper_stop()
-        settings = nxsave.load_settings()
-        keep = {'stepper_device': self.device.get(), 'stepper_baud': target[2] if target[0] == 'serial' else
-                settings.get('stepper_baud')}
-        if any(settings.get(k) != v for k, v in keep.items()):
-            nxsave.save_settings({**settings, **keep})
-        self._stepper = midi_out.play_in_background(target, events, lambda err: self._inbox.put(('stepper', err)))
-        self.st_note.configure(text=f'Playing {what} on {self.device.get()}'
-                               + (' (starting in 2 seconds while the board restarts).' if target[0] == 'serial' else '.'))
-
-    def stepper_stop(self):
-        if self._stepper:
-            self._stepper.set()
-            self._stepper = None
-
-    def stepper_file(self, path=None):
-        """A MIDI file played as written: one part (picked when there are several) or all of them."""
-        from tkinter import filedialog
-        settings = nxsave.load_settings()
-        path = path or filedialog.askopenfilename(parent=self, title='Play a MIDI file',
-                                                  initialdir=settings.get('midi_folder') or None,
-                                                  filetypes=[('MIDI files', '*.mid *.midi'), ('All files', '*.*')])
-        if not path:
-            return
-        if settings.get('midi_folder') != str(Path(path).parent):
-            nxsave.save_settings({**settings, 'midi_folder': str(Path(path).parent)})
-        try:
-            data = Path(path).read_bytes()
-            parts = control_client.midi_parts(data)
-            part = None
-            pick = getattr(sys.modules.get('mod_loader'), 'pick_one', None)
-            if len(parts) > 1 and pick:
-                choice = pick(self, 'Which part should play?', ['All parts'] + [label for _p, label in parts],
-                              [('all',)] + [p for p, _l in parts])
-                if choice is None:
-                    return
-                part = None if choice == ('all',) else choice
-            events = control_client.midi_events(data, part)
-        except (OSError, ValueError) as err:
-            self.st_note.configure(text=f'Could not read that MIDI file: {err}')
-            return
-        self._stepper_play(events, Path(path).stem)
-
-    def stepper_song(self):
-        """One of the game's songs or your own, its ocarina notes as MIDI notes (a song of yours at its own BPM)."""
-        pick = getattr(sys.modules.get('mod_loader'), 'pick_one', None)
-        rows = [(name, notes, None) for name, notes in control_client.SONGS] + \
-               [(r['name'], r['notes'], r.get('bpm')) for r in self.your_songs()]
-        if pick is None:
-            return
-        row = pick(self, 'Play a song', [r[0] for r in rows], rows)
-        if row is not None:
-            self._stepper_play(control_client.notes_events(control_client.parse_notes(row[1]),
-                                                           row[2] or self.speed()), row[0])
-
-    def stepper_own(self):
-        try:
-            notes = control_client.parse_notes(self.own_notes.get())
-        except ValueError as err:
-            self.st_note.configure(text=str(err))
-            return
-        self._stepper_play(control_client.notes_events(notes, self.speed()), 'your notes')
-
     def switch_age(self):
         if not self.link:
             return
@@ -633,8 +513,6 @@ class Page(ttk.Frame):
                     self.note.configure(text='The connection closed.')
                 elif kind == 'status':
                     self._show_status(payload)
-                elif kind == 'stepper':
-                    self.st_note.configure(text=f'Could not play: {payload}' if payload else 'Finished.')
                 elif kind == 'warps':
                     self._show_warps(payload)
                 elif kind == 'did':

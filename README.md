@@ -12,7 +12,7 @@ One small Windows app for everything around the game:
 - **Cheats while you play (Longshot):** warp anywhere and switch Link's age with the game's own debug tools, and watch your hearts, rupees and position live.
 - **A song player:** Link plays the game's songs, your own, songs from [Ocarina Hero](https://ocarinahero.app/#catalog) or a MIDI file on his ocarina for you. The same songs (or any MIDI file) can also play on **stepper motors** or a synth.
 
-A sidebar opens Home, My Mods, GameBanana, the save editor, Cheats & Song Player, and Settings.
+A sidebar opens Home, My Mods, GameBanana, the save editor, Cheats & Song Player, Synth Player, and Settings.
 
 ![Home: the game, Play, Start with cheats connection, and your mods](docs/home.png)
 
@@ -130,14 +130,15 @@ Pick a song and Link plays it: the toolbox takes the ocarina out (D-pad left) an
 - **BPM:** a slider and a box. The timing follows the game's own frame rate, so a song keeps its speed however fast the game runs.
 - **Stop**, or press **B** in the game to put the ocarina away: the song stops at once and nothing else gets pressed. Long songs are sent in pieces (the game queues 256 presses at a time).
 
-#### Synth Player (stepper motors)
-Plays songs on stepper motors instead of the game, with no game connection needed: pick your board's USB (COM) port (an Arduino shows by its name, like *USB-SERIAL CH340 (COM5)*) and the baud its sketch reads MIDI at (115200 by default), and the toolbox sends the MIDI notes itself, so loopMIDI and Hairless MIDI-Serial aren't needed. Close Hairless or the Arduino IDE first: only one program can use the port. A Windows MIDI device (for a synth) works too.
+### Synth Player
+Its own tab: plays songs on stepper motors, with no game needed. Pick your board's USB (COM) port (an Arduino shows by its name, like *USB-SERIAL CH340 (COM5)*) and the baud its sketch reads MIDI at (115200 by default), and the toolbox sends the MIDI notes itself, so loopMIDI and Hairless MIDI-Serial aren't needed. Close Hairless or the Arduino IDE first: only one program can use the port. A Windows MIDI device (for a synth) works too.
 
-- **Play a MIDI file...:** the song as written (its real pitches and tempo changes), one part or all of them.
-- **Play a song...:** the game's songs and yours, from their ocarina notes.
-- **Play my notes** and **Stop** (it lets go of every note).
+- **Play a MIDI file...:** the song as written (its real pitches and tempo changes), the part you pick or all of them. The file then gets a button under **Your MIDI songs**: right-click one to **Rename...**, **Choose part...** or **Delete** the button (the file stays).
+- **Song folder:** pick a folder of MIDI files and each one gets a button (**Rescan** picks up new files). Right-click one to choose its part.
+- **Play a song...** (the game's songs and your ocarina songs), **Play my notes** (with its own BPM), and **Stop** (it lets go of every note).
+- **Notes the motors play cleanly:** stepper motors shake on some speeds instead of singing. The toolbox moves each song as a whole to land on the notes the motors play cleanly (measured on the author's board: F4 to B5 and a few lower notes), and moves any rough note left to a clean octave.
 
-![The Synth Player (stepper motors) section](docs/song-player.png)
+![The Synth Player tab](docs/synth-player.png)
 
 ### Save editor
 Pick the **Game** whose saves you're editing (Triforce, NX2navi or Longshot: each keeps its own saves, and the top bar always shows which one and its folder), then a save slot. Each slot shows its summary and the picture the game took when you last saved.
@@ -260,6 +261,7 @@ It writes `share\Link Toolbox.zip`. Upload that to a GitHub release.
 | `mod_loader.pyw` | My Mods |
 | `gamebanana_ui.py` | The GameBanana page: the list, the pictures, and install |
 | `cheats_ui.py`, `control_client.py` | The Cheats & Song Player page and its client for Longshot's control bridge (also the ocarina songs, Ocarina Hero and MIDI reading) |
+| `synth_ui.py` | The Synth Player page: song buttons, the song folder, where to play |
 | `midi_out.py` | Plays songs on stepper motors: MIDI bytes straight to the board's USB COM port (no loopMIDI or Hairless), or a Windows MIDI output device |
 | `save_editor.pyw` | The save editor |
 | `nxsave.py` | Reads and writes the save files, finds the game and saves, reads entry names from the game files, and reads and writes SARC packs |

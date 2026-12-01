@@ -80,6 +80,7 @@ NAV = (
     ('banana', 'GameBanana', 'GameBanana'),
     ('saves', 'Save editor', 'Save editor'),
     ('cheats', 'Cheats & Song Player', 'Cheats'),
+    ('synth', 'Synth Player', 'Synth Player'),
     ('settings', 'Settings', 'Settings'),
 )
 
@@ -154,6 +155,8 @@ class Toolbox:
                                      on_play=lambda: self.mods.play())
         import cheats_ui
         self.cheats = cheats_ui.Page(self.content, self.mods)
+        import synth_ui
+        self.synth = synth_ui.Page(self.content)
         self.settings = ttk.Frame(self.content)
         self.book = ttk.Notebook(self.settings)
         self.book.pack(fill='both', expand=True, padx=8, pady=8)
@@ -171,7 +174,7 @@ class Toolbox:
         except Exception:
             pass
         self.pages = {'home': self.home, 'mods': self.mods, 'banana': self.banana,
-                      'saves': self.saves, 'cheats': self.cheats, 'settings': self.settings}
+                      'saves': self.saves, 'cheats': self.cheats, 'synth': self.synth, 'settings': self.settings}
         self.mods.on_filled = self.refresh_home
         theme.color_nav(self.restyle_shell)
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -693,6 +696,8 @@ class Toolbox:
             text = 'GameBanana'
         elif self.page == 'cheats':
             text = 'Cheats & Song Player'
+        elif self.page == 'synth':
+            text = 'Synth Player'
         elif self.page == 'settings':
             try:
                 text = self.book.tab(self.book.select(), 'text')
@@ -1037,7 +1042,7 @@ class Toolbox:
 
         colours, colours_body = theme.section(tab, 'Tab colours')
         colours.pack(fill='x', pady=(12, 0))
-        groups = (('Pages', ('Home', 'My Mods', 'GameBanana', 'Save editor', 'Cheats', 'Settings')),
+        groups = (('Pages', ('Home', 'My Mods', 'GameBanana', 'Save editor', 'Cheats', 'Synth Player', 'Settings')),
                   ('Settings', ('Folders', 'Look', 'Updates')),
                   ('Save editor', ('Stats', 'Inventory', 'Progress', 'All entries')))
         for title, names in groups:
@@ -1722,7 +1727,8 @@ def main():
         root.after(1400, lambda: visit('home'))
         root.after(1600, lambda: visit('mods'))
         root.after(1800, lambda: visit('cheats'))
-        root.after(2200, done)
+        root.after(2000, lambda: visit('synth'))
+        root.after(2400, done)
     root.mainloop()
 
 

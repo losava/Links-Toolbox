@@ -139,9 +139,9 @@ SONGS = (                         # (the game's own songs, by their notes)
     ('Requiem of Spirit', 'D F D A F D'),
     ('Prelude of Light', 'D^ A D^ A B D^'),
 )
-NOTE_GAP = 20                     # frames from one note to the next at 100 %
-NOTE_HOLD = 6                     # frames each button is held
-TAKE_OUT_WAIT = 50                # frames for Link to take the ocarina out before the first note
+BPM = 150                         # the speed when none is given: beats a minute, one note a beat
+NOTE_HOLD_S = 0.1                 # seconds each button is held
+TAKE_OUT_S = 1.4                  # seconds for Link to take the ocarina out before the first note
 
 
 # Bends, held with a note as the remake bends it: + / - a semitone (the D-pad up / down), ++ / -- a whole tone (the
@@ -177,8 +177,8 @@ def from_button_tab(text):
 
 
 def ocarina_hero_song(page):
-    """(name, notes) from an Ocarina Hero song page (the button tab it publishes for search engines); ValueError
-    when the page has none."""
+    """(name, notes, bpm) from an Ocarina Hero song page (the button tab it publishes for search engines, and the
+    "190 BPM" it shows; bpm is None without one); ValueError when the page has none."""
     import re
     page = page.decode('utf-8', 'replace') if isinstance(page, bytes) else str(page)
     for block in re.findall(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', page, re.S):
@@ -191,7 +191,9 @@ def ocarina_hero_song(page):
             if isinstance(work, dict) and isinstance(work.get('text'), str):
                 about = item.get('about') if isinstance(item.get('about'), dict) else {}
                 name = about.get('name') or str(work.get('name', '')).replace(' ocarina button tab', '')
-                return str(name).strip()[:40] or 'Ocarina Hero song', from_button_tab(work['text'])
+                bpm = re.search(r'(\d{2,3}) BPM', page)
+                return (str(name).strip()[:40] or 'Ocarina Hero song', from_button_tab(work['text']),
+                        int(bpm.group(1)) if bpm else None)
     raise ValueError('that page has no song notes in it')
 
 
@@ -224,22 +226,25 @@ def split_note(token):
     return base, token[len(base):]
 
 
-def song_steps(notes, tempo=100, take_out=True):
-    """The bridge's sequence steps that play notes: the ocarina taken out first (optional), then each note's button
-    held NOTE_HOLD frames, NOTE_GAP frames apart (longer at a slower tempo); a bend is held from just before its
-    note to its end, and a rest waits one note's time."""
-    gap = max(NOTE_HOLD + 2, round(NOTE_GAP * 100 / max(25, int(tempo))))
+def song_steps(notes, bpm=BPM, take_out=True, fps=30):
+    """The bridge's sequence steps that play notes, one a beat at bpm. The bridge counts the game's frames, so the
+    seconds become frames at the game's own frame rate (fps, from status). The ocarina is taken out first (optional);
+    a bend is held from just before its note to its end, and a rest waits one beat."""
+    fps = max(10.0, min(240.0, float(fps or 30)))
+    frames = lambda seconds: max(1, round(seconds * fps))
+    gap = max(3, frames(60 / max(20, min(400, bpm))))
+    hold = max(1, min(frames(NOTE_HOLD_S), gap - 2))
     steps, at = [], 0
     if take_out:
-        steps.append({'buttons': TAKE_OUT, 'at': 0, 'frames': NOTE_HOLD})
-        at = TAKE_OUT_WAIT
+        steps.append({'buttons': TAKE_OUT, 'at': 0, 'frames': hold})
+        at = frames(TAKE_OUT_S)
     for token in notes:
         if token != REST:
             base, bend = split_note(token)
             if BENDS.get(bend):
-                lead = min(2, at)
-                steps.append({'buttons': BENDS[bend], 'at': at - lead, 'frames': NOTE_HOLD + lead})
-            steps.append({'buttons': NOTE_BUTTONS[base], 'at': at, 'frames': NOTE_HOLD})
+                lead = min(2, at, gap - hold - 1)
+                steps.append({'buttons': BENDS[bend], 'at': at - lead, 'frames': hold + lead})
+            steps.append({'buttons': NOTE_BUTTONS[base], 'at': at, 'frames': hold})
         at += gap
     return steps
 

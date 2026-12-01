@@ -84,15 +84,15 @@ class Page(ttk.Frame):
         ttk.Checkbutton(mine, text='Take the ocarina out first', variable=self.take_out).pack(side='left', padx=(14, 0))
         speed = ttk.Frame(oc_body, style='Card.TFrame')
         speed.pack(fill='x', pady=(6, 0))
-        ttk.Label(speed, text='Speed %', style='Card.TLabel').pack(side='left')
-        self.tempo = tk.StringVar(value='100')
-        self.speed_scale = ttk.Scale(speed, from_=25, to=200, length=220, value=100,
+        ttk.Label(speed, text='BPM', style='Card.TLabel').pack(side='left')
+        self.tempo = tk.StringVar(value=str(control_client.BPM))
+        self.speed_scale = ttk.Scale(speed, from_=20, to=400, length=260, value=control_client.BPM,
                                      command=self._slid)
         self.speed_scale.pack(side='left', padx=(8, 0))
         self.tempo.trace_add('write', lambda *_: self.speed_scale.set(self.speed()))
-        ttk.Spinbox(speed, textvariable=self.tempo, from_=25, to=200, increment=5, width=6).pack(side='left', padx=(8, 0))
-        ttk.Label(speed, text='(25 to 200; 100 is normal, lower is slower)', style='CardMuted.TLabel').pack(
-            side='left', padx=(8, 0))
+        ttk.Spinbox(speed, textvariable=self.tempo, from_=20, to=400, increment=5, width=6).pack(side='left', padx=(8, 0))
+        ttk.Label(speed, text="(beats a minute, one note a beat; Ocarina Hero lists each song's BPM)",
+                  style='CardMuted.TLabel').pack(side='left', padx=(8, 0))
         acts = theme.FlowBar(oc_body, style='Card.TFrame')
         acts.pack(fill='x', pady=(6, 0))
         self.own_btn = theme.pill(acts, 'Play my notes', command=self.play_own, state='disabled',
@@ -197,21 +197,25 @@ class Page(ttk.Frame):
             self.tempo.set(str(round(float(value))))
 
     def speed(self):
-        """The speed box as a percent, 25 to 200 (100 when it is not a number)."""
+        """The BPM box, 20 to 400 (the default when it is not a number)."""
         try:
-            return max(25, min(200, round(float(str(self.tempo.get()).strip().rstrip('%')))))
+            return max(20, min(400, round(float(str(self.tempo.get()).strip().upper().replace('BPM', '')))))
         except ValueError:
-            return 100
+            return control_client.BPM
 
     def play_notes(self, notes, take_out=None):
         """Plays notes on the ocarina through the bridge (its timed presses); the reply comes at once (no wait)."""
         if not self.link or not self._allowed:
             return
-        tempo = self.speed()
-        steps = control_client.song_steps(notes, tempo, self.take_out.get() if take_out is None else take_out)
+        fps = (self._status or {}).get('fps')
+        steps = control_client.song_steps(notes, self.speed(), self.take_out.get() if take_out is None else take_out,
+                                          fps if isinstance(fps, (int, float)) and fps > 0 else 30)
         self._ask('sequence', steps=steps, units='frames', wait=False)
 
-    def play_song(self, text):
+    def play_song(self, text, bpm=None):
+        """Plays a song's notes; a song of your own sets the BPM box to its own first."""
+        if bpm:
+            self.tempo.set(str(bpm))
         self.play_notes(control_client.parse_notes(text))
 
     def play_own(self):
@@ -237,7 +241,7 @@ class Page(ttk.Frame):
             b.destroy()
         rows = self.your_songs()
         state = 'normal' if self._allowed else 'disabled'
-        self.your_btns = [theme.pill(self.yours_bar, r['name'], command=lambda n=r['notes']: self.play_song(n),
+        self.your_btns = [theme.pill(self.yours_bar, r['name'], command=lambda n=r['notes'], b=r.get('bpm'): self.play_song(n, b),
                                      kind=1 + i % 3, state=state, canvas_bg=theme.PANEL)
                           for i, r in enumerate(rows)]
         if rows:
@@ -252,7 +256,7 @@ class Page(ttk.Frame):
 
     def ask_song(self, notes=''):
         """The Add song window: a name and the notes to play (with a link to Ocarina Hero's songbook to find some).
-        (name, notes) with the notes checked, or None when closed."""
+        (name, notes, bpm) with the notes checked, or None when closed."""
         win = tk.Toplevel(self)
         win.title('Add song')
         win.transient(self.winfo_toplevel())
@@ -273,6 +277,11 @@ class Page(ttk.Frame):
         ttk.Label(frm, text='Notes it plays').pack(anchor='w')
         notes_var = tk.StringVar(value=notes)
         ttk.Entry(frm, textvariable=notes_var, width=56).pack(fill='x', pady=(4, 4))
+        bpm_row = ttk.Frame(frm)
+        bpm_row.pack(fill='x', pady=(2, 4))
+        ttk.Label(bpm_row, text='BPM').pack(side='left')
+        bpm_var = tk.StringVar(value=str(self.speed()))
+        ttk.Spinbox(bpm_row, textvariable=bpm_var, from_=20, to=400, increment=5, width=6).pack(side='left', padx=(8, 0))
         ttk.Label(frm, text='D F A B D^ (D^ is the high D), spaces between. A+ / A- bends a semitone, A++ / A-- a '
                   'whole tone, and . is a rest. Example: A D F A D F. Ocarina Hero\'s button writing '
                   '(A, Y + D-pad down, X + Stick up) works too.', foreground=theme.MUTED, wraplength=460,
@@ -296,13 +305,15 @@ class Page(ttk.Frame):
             try:
                 import gamebanana_ui
                 # shortcut: the fetch blocks the window (one small page, 30 s timeout); thread it if that bites.
-                song, found = control_client.ocarina_hero_song(gamebanana_ui.fetch_bytes(link_text))
+                song, found, bpm = control_client.ocarina_hero_song(gamebanana_ui.fetch_bytes(link_text))
             except (OSError, ValueError) as err:
                 problem.configure(text=f'Could not get the notes: {err}')
                 return
             name.set(song)
             notes_var.set(found)
-            problem.configure(text=f'Got {len(found.split())} notes from Ocarina Hero (thanks to its makers).')
+            if bpm:
+                bpm_var.set(str(bpm))
+            problem.configure(text=f'Got {len(found.split())} notes' + (f' at {bpm} BPM' if bpm else '') + ' from Ocarina Hero (thanks to its makers).')
         get_btn.configure(command=get_notes)
 
         def ok(*_):
@@ -310,7 +321,12 @@ class Page(ttk.Frame):
                 problem.configure(text='Give the song a name.')
                 return
             try:
-                out['v'] = (name.get().strip()[:40], ' '.join(control_client.parse_notes(notes_var.get())))
+                bpm = max(20, min(400, round(float(bpm_var.get()))))
+            except ValueError:
+                problem.configure(text='BPM is a number, like 120.')
+                return
+            try:
+                out['v'] = (name.get().strip()[:40], ' '.join(control_client.parse_notes(notes_var.get())), bpm)
             except ValueError as err:
                 problem.configure(text=str(err))
                 return
@@ -332,9 +348,9 @@ class Page(ttk.Frame):
         got = self.ask_song(self.own_notes.get())
         if not got:
             return
-        name, notes = got
+        name, notes, bpm = got
         rows = [r for r in self.your_songs() if r['name'].lower() != name.lower()]
-        self._keep_songs(rows + [{'name': name, 'notes': notes}])
+        self._keep_songs(rows + [{'name': name, 'notes': notes, 'bpm': bpm}])
         self.note.configure(text=f'Added "{name}".')
 
     def forget_song(self):

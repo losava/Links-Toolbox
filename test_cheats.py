@@ -151,19 +151,19 @@ def test_parse_and_states():
             pass
         else:
             raise AssertionError(bad)
-    steps = cc.song_steps(['B', 'D^', 'A'], 100)
-    assert steps[0] == {'buttons': 'LEFT', 'at': 0, 'frames': cc.NOTE_HOLD}
+    steps = cc.song_steps(['B', 'D^', 'A'], 120, fps=60)          # 120 BPM at 60 frames a second: 30 frames a beat
+    assert steps[0] == {'buttons': 'LEFT', 'at': 0, 'frames': 6}
     assert [x['buttons'] for x in steps[1:]] == ['Y', 'X', 'A']
-    assert [x['at'] for x in steps[1:]] == [cc.TAKE_OUT_WAIT, cc.TAKE_OUT_WAIT + cc.NOTE_GAP, cc.TAKE_OUT_WAIT + 2 * cc.NOTE_GAP]
-    slow = cc.song_steps(['D', 'F'], 50, take_out=False)
-    assert slow[0]['at'] == 0 and slow[1]['at'] == 2 * cc.NOTE_GAP
+    assert [x['at'] for x in steps[1:]] == [84, 114, 144]
+    fast = cc.song_steps(['D', 'F'], 190, take_out=False, fps=35)    # the game's own rate counts, not 60
+    assert [x['at'] for x in fast] == [0, 11] and fast[0]['frames'] == 4
+    assert cc.song_steps(['D', 'F'], 9999, take_out=False, fps=35)[1]['at'] >= 3
     assert all(len(cc.parse_notes(notes)) >= 5 for _name, notes in cc.SONGS) and len(cc.SONGS) == 12
     assert set(cc.NOTE_BUTTONS.values()) == {'L', 'R', 'A', 'Y', 'X'}
     # bends (held with the note, from just before it) and rests
     assert cc.parse_notes('a+ F- D++ b-- A# . d^ d5') == ['A+', 'F-', 'D++', 'B--', 'A+', '.', 'D^', 'D^']
-    bent = cc.song_steps(cc.parse_notes('A+ . D^--'), 100, take_out=False)
-    assert [(x['buttons'], x['at']) for x in bent] == [('UP', 0), ('A', 0), ('LDOWN', 2 * cc.NOTE_GAP - 2),
-                                                      ('X', 2 * cc.NOTE_GAP)], bent
+    bent = cc.song_steps(cc.parse_notes('A+ . D^--'), 120, take_out=False, fps=60)
+    assert [(x['buttons'], x['at']) for x in bent] == [('UP', 0), ('A', 0), ('LDOWN', 58), ('X', 60)], bent
     for bad in ('A+++', '.', 'Ab'):
         try:
             cc.parse_notes(bad)
@@ -243,7 +243,8 @@ def test_ocarina_hero():
     page = ('<html><script type="application/ld+json">{"@graph":[{"@type":"WebPage","about":{"name":"Test Tune"},'
             '"mainEntity":{"@type":"CreativeWork","name":"Test Tune ocarina button tab","text":"A, Y + D-pad up, L"}}]}'
             '</script></html>')
-    assert cc.ocarina_hero_song(page.encode()) == ('Test Tune', 'A B+ D')
+    assert cc.ocarina_hero_song(page.encode()) == ('Test Tune', 'A B+ D', None)
+    assert cc.ocarina_hero_song(page.replace('</html>', '<dd>190 BPM, about 20 seconds</dd></html>'))[2] == 190
     try:
         cc.ocarina_hero_song('<html>nothing</html>')
         raise AssertionError('no song')

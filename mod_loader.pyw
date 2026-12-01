@@ -502,6 +502,14 @@ def file_label(f):
         (f', {size / 1048576:.1f} MB' if size >= 1048576 else f', {size // 1024 + 1} KB' if size else '')
 
 
+def file_blocked(f):
+    """GameBanana's virus-scan result when the file must not be downloaded; '' when it is clean or not scanned."""
+    result = f.get('_sAvResult')
+    if result in (None, '', 'clean'):
+        return ''
+    return str(result)
+
+
 def gamebanana_download(f, folder, download=None):
     """The file into folder, under its own name (no folders in it), checked against GameBanana's MD5."""
     import hashlib
@@ -736,36 +744,63 @@ class App(ttk.Frame):
         self.after_play = after_play or (lambda: self.winfo_toplevel().destroy())
         self.mods = []
         self.pack_notes = {}
+        self.row_notes = {}
+        self.problems = 0
         self.dirty = False
+        self.on_filled = None          # (the toolbox's Home page redraws from this list)
+        self.find_var = tk.StringVar()
 
         top = ttk.Frame(self, padding=(10, 10, 10, 4))
         top.pack(fill='x')
         # whose mods these are: each game's mods folder (Triforce and NX2navi share one), or one kept in Folders
-        ttk.Label(top, text='Game').pack(side='left')
+        game_row = ttk.Frame(top)
+        game_row.pack(fill='x')
+        ttk.Label(game_row, text='Game').pack(side='left')
         self.game_var = tk.StringVar()
-        self.game_box = ttk.Combobox(top, textvariable=self.game_var, state='readonly', width=20)
+        self.game_box = ttk.Combobox(game_row, textvariable=self.game_var, state='readonly', width=20)
         self.game_box.pack(side='left', padx=(6, 12))
         self.game_box.bind('<<ComboboxSelected>>', lambda _e: self.pick_game())
         self.game_rows = []
-        self.where = ttk.Label(top, text=f'Mods in {MODS}', foreground=theme.SOFT)
-        self.where.pack(side='left')
-        ttk.Button(top, text='Open folder', command=lambda: nxsave.open_folder(MODS)).pack(side='right')
-        ttk.Button(top, text='Refresh', command=self.reload).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='From a link...', command=self.from_link).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='Add mods...', command=self.add_mods).pack(side='right', padx=(0, 6))
-        ttk.Button(top, text='Code mods...', command=self.code_mods).pack(side='right', padx=(0, 6))
+        self.where = ttk.Label(top, text=f'Mods in {MODS}', foreground=theme.SOFT, justify='left')
+        self.where.pack(fill='x', pady=(4, 0))
+        top.bind('<Configure>', lambda e: self.where.configure(wraplength=max(160, e.width - 16)))
+        actions = theme.FlowBar(self, padding=(10, 2, 10, 4))
+        actions.pack(fill='x')
+        theme.PillButton(actions, text='Add mods...', primary=True, command=self.add_mods)
+        theme.PillButton(actions, text='Import folder...', fill=theme.mix(theme.PANEL, theme.GOLD, 0.2),
+                         command=self.import_folder)
+        theme.PillButton(actions, text='From a link...', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                         command=self.from_link)
+        theme.PillButton(actions, text='Code mods...', fill=theme.mix(theme.PANEL, theme.HOVER, 0.85),
+                         command=self.code_mods)
+        theme.PillButton(actions, text='Refresh', command=self.reload)
+        theme.PillButton(actions, text='Open folder', command=lambda: nxsave.open_folder(MODS))
         # (code mods changed since the last Build: a line saying so)
         self.code_line = ttk.Label(self, text='', foreground=theme.ERROR, padding=(10, 0, 10, 4), cursor='hand2')
         self.code_line.bind('<Button-1>', lambda _e: self.code_mods())
 
+        find = ttk.Frame(self, padding=(10, 0, 10, 6))
+        find.pack(fill='x')
+        ttk.Label(find, text='Find').pack(side='left')
+        find_entry = ttk.Entry(find, textvariable=self.find_var)
+        find_entry.pack(side='left', fill='x', expand=True, padx=(6, 8))
+        theme.PillButton(find, text='All on', command=lambda: self.set_all(True)).pack(side='left')
+        theme.PillButton(find, text='All off', fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
+                         command=lambda: self.set_all(False)).pack(side='left', padx=(6, 0))
+
         mid = ttk.Frame(self, padding=(10, 0))
         mid.pack(fill='both', expand=True)
-        self.tree = ttk.Treeview(mid, columns=('on', 'name', 'state'), show='headings', selectmode='browse')
-        for col, text, width, stretch, anchor in (('on', 'On', 46, False, 'center'), ('name', 'Mod', 300, True, 'w'),
-                                                  ('state', 'Notes', 340, True, 'w')):
+        mid.columnconfigure(0, weight=1)
+        mid.columnconfigure(1, minsize=220, weight=0)
+        mid.rowconfigure(0, weight=1)
+        left = ttk.Frame(mid)
+        left.grid(row=0, column=0, sticky='nsew')
+        self.tree = ttk.Treeview(left, columns=('on', 'name', 'state'), show='headings', selectmode='browse')
+        for col, text, width, stretch, anchor in (('on', 'On', 46, False, 'center'), ('name', 'Mod', 220, True, 'w'),
+                                                  ('state', 'Notes', 280, True, 'w')):
             self.tree.heading(col, text=text, anchor=anchor)
             self.tree.column(col, width=width, stretch=stretch, anchor=anchor)
-        sb = ttk.Scrollbar(mid, command=self.tree.yview)
+        sb = ttk.Scrollbar(left, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         sb.pack(side='right', fill='y')
         self.tree.pack(side='left', fill='both', expand=True)
@@ -774,40 +809,55 @@ class App(ttk.Frame):
         self.tree.bind('<Button-1>', self.click)
         self.tree.bind('<space>', lambda _e: self.toggle())
         self.tree.bind('<<TreeviewSelect>>', lambda _e: self.show_note())
+        theme.attach_wheel(self.tree, lambda steps: self.tree.yview_scroll(steps, 'units'))
 
-        side = ttk.Frame(mid, padding=(8, 0, 0, 0))
-        side.pack(side='right', fill='y', before=sb)
-        ttk.Button(side, text='On / off', command=self.toggle).pack(fill='x')
-        ttk.Button(side, text='Up', command=lambda: self.move(-1)).pack(fill='x', pady=(12, 0))
-        ttk.Button(side, text='Down', command=lambda: self.move(1)).pack(fill='x', pady=(4, 0))
-        ttk.Label(side, text='Lower wins\nwhen two mods\nreplace a file', foreground=theme.MUTED,
-                  justify='center').pack(pady=(10, 0))
+        detail = ttk.Frame(mid, padding=(12, 0, 0, 0))
+        detail.grid(row=0, column=1, sticky='nsew')
+        self.detail_name = ttk.Label(detail, text='Select a mod', font=(theme.FAMILY, 12, 'bold'), wraplength=260,
+                                     justify='left')
+        self.detail_name.pack(anchor='w')
+        self.detail_badge = ttk.Label(detail, text='')
+        self.detail_badge.pack(anchor='w', pady=(2, 0))
+        self.detail_folder = ttk.Label(detail, text='', foreground=theme.MUTED, wraplength=260, justify='left')
+        self.detail_folder.pack(anchor='w')
+        self.detail_files = ttk.Label(detail, text='', foreground=theme.SOFT, wraplength=260, justify='left')
+        self.detail_files.pack(anchor='w', pady=(4, 0))
+        self.note = ttk.Label(detail, text='', foreground=theme.SOFT, wraplength=260, justify='left')
+        self.note.pack(anchor='w', pady=(6, 0))
+        theme.PillButton(detail, text='On / off', command=self.toggle).pack(fill='x', pady=(12, 0))
+        move = ttk.Frame(detail)
+        move.pack(fill='x', pady=(4, 0))
+        theme.PillButton(move, text='Up', command=lambda: self.move(-1)).pack(side='left', padx=(0, 4))
+        theme.PillButton(move, text='Down', fill=theme.mix(theme.PANEL, theme.HOVER, 0.7),
+                         command=lambda: self.move(1)).pack(side='left')
+        theme.PillButton(detail, text='Open this mod', fill=theme.mix(theme.PANEL, theme.SELECT, 0.35),
+                         command=self.open_selected).pack(fill='x', pady=(4, 0))
+        ttk.Label(detail, text='The lower mod wins when two mods replace the same file. Press Save to keep this.',
+                  foreground=theme.MUTED, wraplength=260, justify='left').pack(anchor='w', pady=(10, 0))
         if os.name == 'nt':
-            ttk.Label(side, text='Drag mods here:\n.zip files or\nfolders, code\nmods too', foreground=theme.MUTED,
-                      justify='center').pack(pady=(16, 0))
-
-        self.note = ttk.Label(self, text='', foreground=theme.SOFT, wraplength=720, justify='left', padding=(10, 6, 10, 0))
-        self.note.pack(fill='x')
+            ttk.Label(detail, text='You can also drag .zip files or folders here.', foreground=theme.MUTED,
+                      wraplength=260, justify='left').pack(anchor='w', pady=(8, 0))
         bottom = ttk.Frame(self, padding=10)
         bottom.pack(fill='x')
-        # (the buttons first: a long status line wraps in the room left, never pushing them off the window)
-        self.play_btn = ttk.Button(bottom, text='Save and play', command=self.play)
-        self.play_btn.pack(side='right')
-        self.save_btn = ttk.Button(bottom, text='Save', command=self.save)
-        self.save_btn.pack(side='right', padx=(0, 6))
-        ttk.Checkbutton(bottom, text='Save while the game runs', variable=nxsave.ignore_running_var(self),
-                        command=self.toggle_ignore_running).pack(side='right', padx=(0, 12))
+        # buttons on their own wrapping row, so a narrow window cannot cut Save and play off
+        bar = theme.FlowBar(bottom)
+        bar.pack(fill='x')
+        self.play_btn = theme.PillButton(bar, text='Save and play', primary=True, command=self.play)
+        self.save_btn = theme.PillButton(bar, text='Save', command=self.save)
         self.build_btn = None
         if nxsave.is_longshot(GAME):      # (code patches and code mods go in when Longshot builds the game)
-            self.build_btn = ttk.Button(bottom, text='Build game', command=self.build_game)
-            self.build_btn.pack(side='right', padx=(0, 12))
-        # (only one of Build game / Save and play is the right next step; the other is greyed out and says why)
+            self.build_btn = theme.PillButton(bar, text='Build game',
+                                              fill=theme.mix(theme.PANEL, theme.SELECT, 0.45),
+                                              command=self.build_game)
+        ttk.Checkbutton(bar, text='Save while the game runs', variable=nxsave.ignore_running_var(self),
+                        command=self.toggle_ignore_running)
         for b in filter(None, (self.play_btn, self.build_btn)):
             b.bind('<Double-1>', lambda _e, b=b: self.why_greyed(b))
             b.bind('<Button-1>', lambda _e, b=b: self.why_greyed(b) if b.instate(['disabled']) else None, add='+')
         self.status = theme.wrapping_label(bottom)
-        self.status.pack(side='left', fill='x', expand=True)
+        self.status.pack(fill='x', pady=(6, 0))
         self.reload()
+        self.find_var.trace_add('write', lambda *_: self.fill(self.selected()))
 
     # -- which game's mods
     def fill_games(self):
@@ -908,6 +958,9 @@ class App(ttk.Frame):
         self.pack_notes = {name: note for name, (_lost, _won, note) in pack.items() if note}
         cl = clashes(self.mods, merged)
         problems = 0
+        query = self.find_var.get().strip().lower()
+        self.row_notes = {}
+        self.clash_rows = set()
         for i, m in enumerate(self.mods):
             if not m.loads:
                 state, tag = ('Switch code only (exefs): the PC ports cannot run it' if m.exefs else
@@ -934,9 +987,14 @@ class App(ttk.Frame):
                          (f'; {state}' if state else '') if m.on else state)
             elif m.loads and m.exefs:
                 state = 'its exefs part (Switch code) is skipped' + (f'; {state}' if state else '')
+            self.row_notes[i] = state
+            if tag == 'clash':
+                self.clash_rows.add(i)
+            if query and query not in m.name.lower() and query not in m.folder.lower():
+                continue
             self.tree.insert('', 'end', iid=str(i), tags=(tag,) if tag else (),
-                             values=('☑' if m.on and m.loads else '☐', m.name, state))
-        if keep is not None:
+                             values=('On' if m.on and m.loads else 'Off', m.name, state))
+        if keep is not None and self.tree.exists(str(keep)):
             self.tree.selection_set(str(keep))
             self.tree.see(str(keep))
         on = sum(m.on and m.loads for m in self.mods)
@@ -960,9 +1018,13 @@ class App(ttk.Frame):
             if self.build_why:
                 self.play_btn['state'] = 'disabled'
                 text += '   -   the game needs building first: press Build game'
+        self.problems = problems
         self.status['text'] = text
+        self.play_btn.configure(style='Gold.TButton' if str(self.play_btn['state']) == 'normal' else 'TButton')
         self.on_title(('* ' if self.dirty else '') + 'Mod loader')
         self.show_note()
+        if self.on_filled:
+            self.on_filled()
 
     def why_greyed(self, button):
         """A click on the greyed-out one of Build game / Save and play: why, and which one to use."""
@@ -987,14 +1049,35 @@ class App(ttk.Frame):
     def show_note(self):
         i = self.selected()
         if i is None or i >= len(self.mods):
-            self.note['text'] = ''
+            self.detail_name['text'] = 'Select a mod'
+            self.detail_badge['text'] = ''
+            self.detail_folder['text'] = ''
+            self.detail_files['text'] = ''
+            self.note['text'] = 'The list is every mod in this folder. On, off and order are kept when you press Save.'
             return
         m = self.mods[i]
-        self.note['text'] = '\n'.join(t for t in (NOTES.get(m.name, ''), self.pack_notes.get(m.name, ''),
-                                                  PATCH_WHY if m.patches else
-                                                  ELSEWHERE_WHY.format(build=PATCH_BUILD.name) if m.elsewhere else
-                                                  WAITING_WHY if m.waiting else
-                                                  EXEFS_WHY if m.exefs else '') if t)
+        on = m.on and m.loads
+        self.detail_name['text'] = m.name
+        self.detail_badge['text'] = 'On' if on else 'Off'
+        self.detail_badge.configure(foreground=theme.GOLD if on else theme.DIM)
+        self.detail_folder['text'] = m.folder
+        n = len(m.files)
+        self.detail_files['text'] = f'{n} game file{"s" if n != 1 else ""}'
+        extra = '\n'.join(t for t in (self.row_notes.get(i, ''), NOTES.get(m.name, ''), self.pack_notes.get(m.name, ''),
+                                      PATCH_WHY if m.patches else
+                                      ELSEWHERE_WHY.format(build=PATCH_BUILD.name) if m.elsewhere else
+                                      WAITING_WHY if m.waiting else
+                                      EXEFS_WHY if m.exefs else '') if t)
+        self.note['text'] = extra
+        clash = False
+        if self.tree.exists(str(i)):
+            clash = 'clash' in (self.tree.item(str(i), 'tags') or ())
+        self.note.configure(foreground=theme.ERROR if clash else theme.SOFT)
+
+    def open_selected(self):
+        i = self.selected()
+        folder = MODS if i is None or i >= len(self.mods) else MODS / self.mods[i].folder
+        nxsave.open_folder(folder)
 
     def click(self, event):
         if self.tree.identify_region(event.x, event.y) == 'cell' and self.tree.identify_column(event.x) == '#1':
@@ -1004,9 +1087,9 @@ class App(ttk.Frame):
                 self.toggle()
                 return 'break'
 
-    def toggle(self):
-        i = self.selected()
-        if i is None or not self.mods[i].loads:
+    def toggle(self, index=None):
+        i = self.selected() if index is None else index
+        if i is None or not 0 <= i < len(self.mods) or not self.mods[i].loads:
             return
         m = self.mods[i]
         m.on = not m.on
@@ -1018,6 +1101,26 @@ class App(ttk.Frame):
             self.mods.append(m)
         self.dirty = True
         self.fill(self.mods.index(m))
+
+    def set_all(self, on):
+        """Turns every mod that can load on or off. Save still has to be pressed."""
+        if on:
+            ons = [m for m in self.mods if m.on and m.loads]
+            add = [m for m in self.mods if m.loads and not m.on]
+            rest = [m for m in self.mods if not m.loads]
+            if not add:
+                return
+            for m in add:
+                m.on = True
+            self.mods = ons + add + rest
+        else:
+            if not any(m.on and m.loads for m in self.mods):
+                return
+            for m in self.mods:
+                if m.loads:
+                    m.on = False
+        self.dirty = True
+        self.fill()
 
     def move(self, d):
         i = self.selected()
@@ -1031,6 +1134,19 @@ class App(ttk.Frame):
         self.fill(j)
 
     # -- adding mods
+    def import_folder(self):
+        """A folder of mods (or one mod folder), the same copy as Add mods' folder choice."""
+        from tkinter import filedialog
+        if running():
+            messagebox.showwarning('Add mods', f'Close {", ".join(running())} first.', parent=self)
+            return
+        if self.dirty and not messagebox.askyesno('Add mods', 'Forget the changes you have not saved?', parent=self):
+            return
+        path = filedialog.askdirectory(parent=self, mustexist=True,
+                                       title='A mod folder (with romfs inside), or a folder of mods')
+        if path:
+            self._add_from(Path(path), None)
+
     def add_mods(self):
         """Copies mods into the mods folder: the ones that came with the toolbox, or any folder picked."""
         from tkinter import filedialog
@@ -1205,23 +1321,35 @@ class App(ttk.Frame):
                 shutil.rmtree(t, ignore_errors=True)
 
     # -- a mod's page on GameBanana: its file downloaded, then added as a dropped file is
-    def from_link(self):
+    def from_link(self, url=None):
+        """Paste a page, or pass the page (the GameBanana tab's box). Lookup, then the same import either way."""
         import busy
         if running():
             messagebox.showwarning('Add mods', f'Close {", ".join(running())} first.', parent=self)
             return
-        try:
-            clip = self.clipboard_get()
-        except tk.TclError:
-            clip = ''
-        url = ask_text(self, 'From a link', 'A mod\'s page on GameBanana (like https://gamebanana.com/mods/742970):',
-                       clip if GB_MOD.search(clip or '') else '')
+        if not url:
+            try:
+                clip = self.clipboard_get()
+            except tk.TclError:
+                clip = ''
+            url = ask_text(self, 'From a link', 'A mod\'s page on GameBanana (like https://gamebanana.com/mods/742970):',
+                           clip if GB_MOD.search(clip or '') else '')
         if not url:
             return
         try:
-            info = busy.run(self, 'Looking up the mod on GameBanana...', lambda: gamebanana_mod(url), title='From a link')
+            info = busy.run(self, 'Looking up the mod on GameBanana...', lambda: gamebanana_mod(url),
+                            title='From a link')
         except (ValueError, OSError) as err:
             messagebox.showerror('From a link', str(err), parent=self)
+            return
+        self.import_gamebanana_info(info)
+
+    def import_gamebanana_info(self, info, chosen=None):
+        """The file pick, the virus-scan warning, the MD5-checked download, then import. chosen: a file already picked
+        (View mod); otherwise the only file, or a list to pick from. Nothing is downloaded when the scan is not clean."""
+        import busy
+        if running():
+            messagebox.showwarning('Add mods', f'Close {", ".join(running())} first.', parent=self)
             return
         files = gamebanana_files(info)
         if not files:
@@ -1231,13 +1359,17 @@ class App(ttk.Frame):
                 'From a link', f'{info["name"]} is a mod for {info["game"] or "another game"}, not Ocarina of Time.\n\n'
                 'Add it anyway?', icon='warning', parent=self):
             return
-        f = files[0] if len(files) == 1 else pick_one(self, f'{info["name"]}: which file?',
-                                                       [file_label(x) for x in files], files)
+        if chosen is None:
+            f = files[0] if len(files) == 1 else pick_one(self, f'{info["name"]}: which file?',
+                                                           [file_label(x) for x in files], files)
+        else:
+            f = chosen
         if f is None:
             return
-        if f.get('_sAvResult') not in (None, 'clean'):
-            messagebox.showerror('From a link', f'{f["_sFile"]}: GameBanana\'s virus scan says "{f["_sAvResult"]}". '
-                                 'Not downloaded.', parent=self)
+        blocked = file_blocked(f)
+        if blocked:
+            messagebox.showerror('From a link', f'{f.get("_sFile", "That file")}: GameBanana\'s virus scan says '
+                                 f'"{blocked}". Not downloaded.', parent=self)
             return
         folder = download_folder()
         if not messagebox.askyesno('From a link', f'Download {file_label(f)}\nfrom {info["name"]} on GameBanana, into '
@@ -1358,7 +1490,10 @@ class App(ttk.Frame):
         self.tree.tag_configure('off', foreground=theme.DIM)
         self.tree.tag_configure('clash', foreground=theme.ERROR)
         self.where.configure(foreground=theme.SOFT)
-        self.note.configure(foreground=theme.SOFT)
+        self.detail_folder.configure(foreground=theme.MUTED)
+        self.detail_files.configure(foreground=theme.SOFT)
+        self.show_note()
+        self.play_btn.configure(style='Gold.TButton' if str(self.play_btn['state']) == 'normal' else 'TButton')
 
     def may_close(self):
         """True when the window may close: nothing unsaved, or the player said to drop it."""
@@ -1382,8 +1517,8 @@ def main():
     theme.apply(root)
     import icons
     icons.apply(root)
-    root.geometry('760x520')
-    root.minsize(560, 380)
+    root.geometry('1000x560')
+    root.minsize(860, 420)
     app = App(root)
     app.pack(fill='both', expand=True)
     root.protocol('WM_DELETE_WINDOW', app.close)

@@ -1,0 +1,206 @@
+"""The Longshot control-bridge client, against a fake socket. No game, no memory commands.
+
+    python test_cheats.py
+"""
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import control_client as cc
+
+
+STATUS = {
+    'ok': True, 'frame': 100, 'protocol': 1, 'state': 'play',
+    'map': 'KokiriForest_Child',
+    'game': {'event': False, 'loading': False, 'age': 'child', 'life': 12, 'max_life': 20,
+             'rupees': 30, 'pos': [1.5, 2, -3.25], 'map': 'KokiriForest_Child'},
+}
+
+
+UNIX = hasattr(socket, 'AF_UNIX')
+
+
+def dial(server):
+    """cc.connect where there are Unix sockets; on Windows the same Link over the fake bridge's TCP port."""
+    if UNIX:
+        return cc.connect(server.path)
+    sock = socket.create_connection(server.path, timeout=2)
+    sock.settimeout(None)
+    return cc.Link(sock.makefile('rwb', buffering=0))
+
+
+class FakeBridge(threading.Thread):
+    """Speaks the bridge's newline JSON on a Unix socket (Windows, which has none: a local TCP port, as the
+    named pipe needs the Win32 API), then can drop the client."""
+
+    def __init__(self, path):
+        super().__init__(daemon=True)
+        self.path = path
+        if UNIX:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            if os.path.exists(path):
+                os.remove(path)
+            self.sock.bind(path)
+        else:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.sock.bind(('127.0.0.1', 0))
+            self.path = self.sock.getsockname()
+        self.sock.listen(1)
+        self.alive = True
+        self.drop_after = 0
+        self.seen = []
+
+    def run(self):
+        while self.alive:
+            self.sock.settimeout(0.2)
+            try:
+                conn, _addr = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            self._speak(conn)
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def _speak(self, conn):
+        buf = b''
+        done = 0
+        while self.alive:
+            if b'\n' not in buf:
+                conn.settimeout(0.2)
+                try:
+                    chunk = conn.recv(4096)
+                except socket.timeout:
+                    continue
+                if not chunk:
+                    return
+                buf += chunk
+                continue
+            raw, buf = buf.split(b'\n', 1)
+            req = json.loads(raw.decode())
+            self.seen.append(req.get('cmd'))
+            reply = self._answer(req)
+            conn.sendall((json.dumps(reply) + '\n').encode())
+            done += 1
+            if self.drop_after and done >= self.drop_after:
+                return
+
+    def _answer(self, req):
+        cmd = req.get('cmd')
+        base = {'id': req.get('id'), 'frame': 100}
+        if cmd in cc.FORBIDDEN or str(cmd).startswith('mem_'):
+            return {**base, 'ok': False, 'error': 'forbidden'}
+        if cmd == 'status':
+            return {**base, **STATUS}
+        if cmd == 'teleport' and req.get('to') is None:
+            return {**base, 'ok': True, 'destinations': [
+                {'index': 0, 'child': 'KokiriForest_Child', 'adult': None},
+                {'index': 1, 'child': 'HyruleField_Child', 'adult': 'HyruleField_Adult'}]}
+        if cmd == 'teleport':
+            return {**base, 'ok': True, 'sent': True, 'map': 'HyruleField_Child', 'accepted': True}
+        if cmd == 'age':
+            return {**base, 'ok': True, 'age': req.get('to') or 'adult', 'sent': True, 'accepted': True}
+        return {**base, 'ok': False, 'error': 'unknown_cmd'}
+
+    def close(self):
+        self.alive = False
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def test_parse_and_states():
+    reply = cc.parse_line(json.dumps(STATUS))
+    assert reply['state'] == 'play'
+    assert cc.hearts_line(12, 20) == '3 / 5'
+    assert cc.hearts_line(13, 20) == '3 1/4 / 5'
+    shown = cc.readout(reply)
+    assert shown['rupees'] == 30 and shown['age'] == 'child'
+    assert shown['xyz'].startswith('1.5') and shown['map'] == 'Kokiri Forest'
+    assert cc.actions_allowed(reply) is True
+    loading = json.loads(json.dumps(STATUS))
+    loading['game']['loading'] = True
+    assert cc.actions_allowed(loading) is False
+    event = json.loads(json.dumps(STATUS))
+    event['game']['event'] = True
+    assert cc.actions_allowed(event) is False
+    menu = json.loads(json.dumps(STATUS))
+    menu['state'] = 'menu'
+    assert cc.actions_allowed(menu) is False
+    assert cc.actions_allowed({'ok': False}) is False
+    assert cc.destination_label({'index': 1, 'child': 'A', 'adult': 'B'}) == '1:  A  /  B'
+    assert cc.warp_label({'index': 0, 'child': 'KokiriForest_Child', 'adult': 'KokiriForest_Adult'}) == 'Kokiri Forest'
+    assert cc.warp_label({'index': 2, 'child': 'DekuTree_Child', 'adult': 'ForestTemple'}) == 'Deku Tree / Forest Temple'
+    assert cc.warp_label({'index': 3}) == '3' and cc.warp_label(None) == ''
+    ok, why = cc.cheats_available('Triforce', True)
+    assert ok is False and 'Triforce' in why
+    ok, why = cc.cheats_available('NX2navi', False)
+    assert ok is False
+    ok, why = cc.cheats_available('Longshot', False)
+    assert ok is False and 'older layout' in why
+    assert cc.cheats_available('Longshot', True) == (True, '')
+    env = cc.launch_env({'PATH': 'x', 'HOS_CONTROL_MEM': 'rw'}, r'\\.\pipe\link-toolbox-cheats')
+    assert env['HOS_CONTROL'].endswith('link-toolbox-cheats')
+    assert 'HOS_CONTROL_MEM' not in env
+    try:
+        cc.encode(1, 'mem_read', addr=1, size=4)
+        raise AssertionError('memory command was encoded')
+    except ValueError:
+        pass
+    print('ok parse and states')
+
+
+def test_fake_pipe_and_reconnect():
+    folder = tempfile.mkdtemp()
+    path = os.path.join(folder, 'bridge.sock')
+    server = FakeBridge(path)
+    server.start()
+    try:
+        link = dial(server)
+        got = link.call('status')
+        assert got['ok'] and got['game']['life'] == 12
+        listed = link.call('teleport')
+        assert len(listed['destinations']) == 2
+        # an event line must not be mistaken for the reply
+        warped = link.call('teleport', to=1)
+        assert warped['sent'] is True
+        aged = link.call('age', to='adult')
+        assert aged['age'] == 'adult'
+        assert 'mem_read' not in server.seen
+        server.drop_after = 1
+        try:
+            link.call('status')
+        except ConnectionError:
+            pass
+        else:
+            # the drop closes after the reply, so the next call fails
+            try:
+                link.call('status')
+            except ConnectionError:
+                pass
+            else:
+                raise AssertionError('a dropped bridge still answered')
+        link.close()
+        server.drop_after = 0
+        again = dial(server)
+        assert again.call('status')['state'] == 'play'
+        again.close()
+    finally:
+        server.close()
+    print('ok fake pipe')
+
+
+if __name__ == '__main__':
+    test_parse_and_states()
+    test_fake_pipe_and_reconnect()
+    print('ok')

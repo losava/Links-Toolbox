@@ -8,6 +8,9 @@ import tempfile
 import zlib
 from pathlib import Path
 
+# The embedded Python does not put the script's folder on sys.path (the one next to python.exe is used).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 
 def load_pyw(name):
     """toolbox.pyw loads the .pyw tools this way: import does not look at .pyw files."""

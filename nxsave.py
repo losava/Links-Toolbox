@@ -558,6 +558,13 @@ def _game_dir_candidates():
         homes += [HOME / '.local' / 'share' / 'longshot', HOME / 'Games' / 'longshot']
     # (and now one folder per version inside those: Games\Longshot\rc\v3.0.0)
     yield from profile_builds()                             # the new launcher's (versions\<v>\builds\<name>)
+    try:                                                    # builds.json lists every build, including ones outside versions\
+        import longshot_launch
+        doc = longshot_launch.read_json(launcher_home() / 'builds.json')
+        for folder in (b['folder'] for b in longshot_launch.parse_builds(doc)):
+            yield folder
+    except Exception:
+        pass
     for longshot in homes:
         yield longshot
         if longshot.is_dir():

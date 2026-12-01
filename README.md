@@ -4,7 +4,7 @@
 
 **Mod loader and save editor for *The Legend of Zelda: Ocarina of Time* on [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot), the PC port** (still in development; see [Longshot](#longshot) below). It also works with Triforce, but I don't recommend it.
 
-One small Windows app to switch your mods on and off before you play, and to edit your saves (hearts, magic, rupees, items, ammo, bottles, keys and story progress) using the names the game itself uses.
+One small Windows app to switch your mods on and off before you play, and to edit your saves (hearts, magic, rupees, items, ammo, bottles, keys and story progress) using the names the game itself uses. A sidebar opens Home, My Mods, GameBanana, the save editor and Settings.
 
 ![The save editor's Stats tab](docs/stats.png)
 
@@ -36,14 +36,15 @@ The first time, it also makes a **Link's Tool Box** shortcut with the toolbox's 
 **Don't start `longshot.exe` yourself.** On the new Longshot Launcher, the `longshot.exe` in `versions\<version>\builds\default` plays a different profile: your saves won't show, and your mods' code patches (like Auto Jump) can be left out. Start the game one of these ways instead, and you get your mods and your saves:
 
 - the **Play Longshot** shortcut on your Desktop (make it in the **Look** tab: **Play shortcut on the Desktop...**)
-- **Save and play** in the toolbox
+- the **Play** button on **Home** (it saves your mods, then starts the game the same way)
+- **Save and play** on **My Mods**
 - the Longshot Launcher's own **Play** button
 
 After **Build game**, press **Play** in the window that says the build is done.
 
 ## Mods included
 
-The zip comes with six mods in its `mods` folder. Install them from the **Mods** tab: click **Add mods...**, pick **The mods that came with the toolbox**, then press **Save**.
+The zip comes with six mods in its `mods` folder. Install them from **My Mods**: click **Add mods...**, pick **The mods that came with the toolbox**, then press **Save**.
 
 Each mod can also be downloaded on its own (the **Download** links below): add its zip with **Add mods...** > **A .zip file**, or drag it onto the toolbox.
 
@@ -64,9 +65,12 @@ They're made for **Ocarina of Time v131072** built with Longshot, and may not wo
 
 ## Features
 
-### Mods
-- **Game** at the top picks whose mods you see: each game's `mods` folder (Triforce and NX2navi share one, Longshot has its own), plus any you keep from the Folders tab. Save and play starts that game.
-- Lists every mod in that `mods` folder. Tick a mod to turn it on or off.
+### Home
+The game you are playing and its Longshot (or Triforce) version, a gold **Play** button, and three counts: installed mods, mods turned on, and mods that lose a file to another mod. Under that, a short list. Click **On** to turn a mod on or off. **Play** uses the same path as **Save and play**, including `Longshot.exe play --profile` on a new launcher build. If the game needs building first, Play stays grey and says so: press **Build game** on My Mods.
+
+### My Mods
+- **Game** at the top picks whose mods you see: each game's `mods` folder (Triforce and NX2navi share one, Longshot has its own), plus any you keep from Settings, Folders. Save and play starts that game.
+- Lists every mod in that `mods` folder. Click **On** to turn a mod on or off. The pane on the right shows that mod's folder, how many game files it has, and any clash. **All on** and **All off** change the whole list. Press **Save** to keep it.
 - Set the order: when two mods replace the same file, the lower one wins, and clashes are shown in red.
 - **Save and play** starts the game with your choice.
 - **Add mods...** copies mods in: the ones that come with the toolbox, a folder you pick, or a **.zip** (from HookyCreator or a download). The mods inside a zip are found wherever they are in it.
@@ -75,9 +79,12 @@ They're made for **Ocarina of Time v131072** built with Longshot, and may not wo
 - **Code mods...** (Longshot): mods that change how the game works, not just its files. See [Code mods](#code-mods-longshot) below.
 - Builds the shared size table Triforce needs for mods that make game files bigger (the `~Size Table` folder), every time you press Save.
 - **Merged packs.** A `.pack.zs` is one archive of many small files. When two mods that are on both carry one, Save merges them into `~Merged Packs` (the game's original, plus each mod's new and changed files inside it, removals kept) instead of letting the lower mod replace the whole archive. The lower mod still wins a file both changed, and that is shown in red with the other clashes. A pack only one mod carries is left as it is. The folder loads after your mods and before `~Size Table`, the size table counts it, and it is removed when nothing needs merging. Your own mod folders are never edited. Works for Triforce and Longshot.
-- Won't change mods while the game is running, unless you tick **Save while the game runs** (in the Mods and Save editor tabs; it asks once and is remembered). The game then uses changed mods from its next start, and may write over an edited save when it saves itself.
+- Won't change mods while the game is running, unless you tick **Save while the game runs** (on My Mods and in the save editor; it asks once and is remembered). The game then uses changed mods from its next start, and may write over an edited save when it saves itself.
 
 ![The Mods tab](docs/mods.png)
+
+### GameBanana
+**Discover mods** lists Ocarina of Time mods from [GameBanana](https://gamebanana.com/games/26242) (newest, most liked, most downloaded, most viewed). Search is there too. Each card shows the picture, the author, likes, downloads and views. **View mod** shows the files and **Install** downloads one into the toolbox: the same checks as pasting a link (GameBanana's virus-scan result, an MD5 check, then the usual import, including a script pack that is not a mod). **Mod page** opens the site. **From a link** on that page pastes a `https://gamebanana.com/mods/...` address and runs the same steps. Pictures are kept in a small cache on your PC. A mod GameBanana has given a content rating is marked, not hidden.
 
 ### Save editor
 Pick the **Game** whose saves you're editing (Triforce, NX2navi or Longshot: each keeps its own saves, and the top bar always shows which one and its folder), then a save slot. Each slot shows its summary and the picture the game took when you last saved.
@@ -89,7 +96,7 @@ Pick the **Game** whose saves you're editing (Triforce, NX2navi or Longshot: eac
 | **Progress** | More than 6,000 story flags (events, talks and Navi hints, dungeons, places, items found, mini-games...), searchable and filtered by group and state. |
 | **All entries** | Every value in the slot's files, for advanced editing. |
 
-Every list sorts by any column: click the heading, and click again to reverse. **Save and play** saves your edits and starts the game, with the mods as set in the Mods tab. **Save to...** writes the slot, with your edits, to every save location the toolbox finds (Triforce, NX2navi, Longshot, all ticked by default) and into any slot you pick, so one save can be the same in every game. What was there before goes to the backups.
+Every list sorts by any column: click the heading, and click again to reverse. **Save and play** saves your edits and starts the game, with the mods as set on My Mods. **Save to...** writes the slot, with your edits, to every save location the toolbox finds (Triforce, NX2navi, Longshot, all ticked by default) and into any slot you pick, so one save can be the same in every game. What was there before goes to the backups.
 
 **Switching age:** a save keeps Link's age in the map he's saved on. Outdoors, each area has a young and an adult map (`KakarikoVillage_Child` and `KakarikoVillage_Adult`), so **Switch to adult / young** moves him to the other age's map, together with the file-select screen and the save's "is a child" flag. Dungeons and houses have one map for both ages, so the editor asks you to save outside first.
 
@@ -109,8 +116,10 @@ Every list sorts by any column: click the heading, and click again to reverse. *
 
 ![The All entries tab](docs/all-entries.png)
 
-### Folders
-**Games found** lists every game the toolbox finds, by app: Triforce, Longshot, and NX2navi (whose `ocarina.exe` can sit in the same folder as Triforce's). Pick one and press Apply: the toolbox reopens with that game's program for Save and play, its mods and its saves. Or set a different game, mods or saves folder by hand. Leave a box empty for the default. Folders you fill in by hand (ones the toolbox didn't find) are **kept as choices** if the Keep box is ticked: they show up in Games found, in the Mods tab's Game list and in the Save editor's Game list. The **Kept choices** list shows every kept folder, each with a **Forget** button to remove it.
+### Settings
+**Folders**, **Look** and **Updates** live here.
+
+**Folders.** **Games found** lists every game the toolbox finds, by app: Triforce, Longshot, and NX2navi (whose `ocarina.exe` can sit in the same folder as Triforce's). Pick one and press Apply: the toolbox reopens with that game's program for Save and play, its mods and its saves. Or set a different game, mods or saves folder by hand. Leave a box empty for the default. Folders you fill in by hand (ones the toolbox didn't find) are **kept as choices** if the Keep box is ticked: they show up in Games found, in My Mods' Game list and in the Save editor's Game list. The **Kept choices** list shows every kept folder, each with a **Forget** button to remove it.
 
 Three things to know:
 1. A brand-new build gets linked when the toolbox next opens. If a launcher makes a new build and you start the game straight away without opening the toolbox, that build’s mods folder starts out empty. Opening the toolbox once links it, after which the build has the shared mods. (Saves are different: new Longshot builds always have theirs, through the launcher.)
@@ -121,8 +130,7 @@ Three things to know:
 
 ![The Folders tab](docs/folders.png)
 
-### Look
-Five themes (Dark green, Dark grey, Dark blue, Midnight purple, Light), an accent colour, and a colour for every tab. Changes show at once and are remembered.
+**Look.** Five themes (Dark green, Dark grey, Dark blue, Midnight purple, Light), an accent colour, and a colour for every page. Changes show at once and are remembered.
 
 **Icon:** Link's Tool Box (the default), a Triforce, or a square cut from any save slot's picture (a slider picks which part). The icon is used on the window and the taskbar, and on the shortcuts, which you can also make on your Desktop.
 
@@ -183,7 +191,7 @@ The toolbox is plain Python with tkinter, and needs **Python 3.14 or newer** (fo
 python toolbox.pyw
 ```
 
-`mod_loader.pyw` and `save_editor.pyw` also open on their own. `python toolbox.pyw --selftest` opens every tab and closes again without writing anything.
+`mod_loader.pyw` and `save_editor.pyw` also open on their own. `python toolbox.pyw --selftest` opens every page (Home, My Mods, GameBanana, Save editor, and Settings' Folders, Look and Updates) and closes again without writing anything.
 
 To build the shareable zip (the scripts plus a copy of a Python 3.14 folder that has tkinter):
 
@@ -197,14 +205,15 @@ It writes `share\Link Toolbox.zip`. Upload that to a GitHub release.
 
 | File | What it is |
 |---|---|
-| `toolbox.pyw` | The main window: Mods, Save editor, Folders and Look tabs |
-| `mod_loader.pyw` | The Mods tab |
-| `save_editor.pyw` | The Save editor tab |
+| `toolbox.pyw` | The main window: Home, My Mods, GameBanana, Save editor, Settings |
+| `mod_loader.pyw` | My Mods |
+| `gamebanana_ui.py` | The GameBanana page: the list, the pictures, and install |
+| `save_editor.pyw` | The save editor |
 | `nxsave.py` | Reads and writes the save files, finds the game and saves, reads entry names from the game files, and reads and writes SARC packs |
 | `oot_catalog.py` | The item list, and where hearts, magic, rupees, bags, bottles and keys are kept in a save |
 | `size_table.py` | Builds the size table for mods |
 | `pack_merge.py` | Merges `.pack.zs` archives that more than one mod changes |
-| `theme.py` | Themes and tab colours |
+| `theme.py` | Themes, the sidebar and page colours |
 | `jpeg_win.py` | Turns the slot picture into PNG with Windows' own decoder |
 | `icons.py` | Draws the icons, makes `icon.ico` from them or from a slot picture, and makes the shortcuts |
 | `updater.py` | The Updates tab: checks GitHub's newest release, downloads it and puts it in place |

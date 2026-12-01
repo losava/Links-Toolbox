@@ -26,18 +26,21 @@ class Page(ttk.Frame):
         self._status = None
         self._badge = tk.StringVar(value='Disconnected')
 
-        head = theme.FlowBar(self)
-        head.pack(fill='x', padx=16, pady=(16, 0))
-        self.connect_btn = theme.pill(head, 'Connect', command=self.connect)
+        outer, page = theme.scroll_frame(self)       # (many warp buttons: the page scrolls)
+        outer.pack(fill='both', expand=True)
+        head = theme.FlowBar(page)
+        head.pack(fill='x')
+        # (in the order they are used: start the game with the bridge, then connect)
+        self.start_btn = theme.pill(head, 'Start with cheats connection', command=self.start_with_cheats)
+        self.connect_btn = theme.pill(head, 'Connect', command=self.connect, kind=1)
         self.disconnect_btn = theme.pill(head, 'Disconnect', command=self.disconnect, kind=3, state='disabled')
-        self.start_btn = theme.pill(head, 'Start with cheats connection', command=self.start_with_cheats, kind=1)
-        self.why = ttk.Label(self, text='', foreground=theme.MUTED, justify='left', wraplength=640)
-        self.why.pack(anchor='w', padx=16, pady=(8, 0))
-        ttk.Label(self, textvariable=self._badge, font=(theme.FAMILY, 12, 'bold'), foreground=theme.GOLD).pack(
-            anchor='w', padx=16, pady=(8, 0))
+        self.why = ttk.Label(page, text='', foreground=theme.MUTED, justify='left', wraplength=640)
+        self.why.pack(anchor='w', pady=(8, 0))
+        ttk.Label(page, textvariable=self._badge, font=(theme.FAMILY, 12, 'bold'), foreground=theme.GOLD).pack(
+            anchor='w', pady=(8, 0))
 
-        card, body = theme.section(self, 'Now')
-        card.pack(fill='x', padx=16, pady=(12, 0))
+        card, body = theme.section(page, 'Now')
+        card.pack(fill='x', pady=(12, 0))
         self.lines = {}
         for key, title in (('hearts', 'Hearts'), ('rupees', 'Rupees'), ('age', 'Age'), ('map', 'Map'),
                            ('xyz', 'Position')):
@@ -48,23 +51,25 @@ class Page(ttk.Frame):
             lab.pack(side='left')
             self.lines[key] = lab
 
-        warp, warp_body = theme.section(self, 'Warp')
-        warp.pack(fill='both', expand=True, padx=16, pady=(12, 0))
-        self.list = tk.Listbox(warp_body, height=8, activestyle='none', exportselection=False,
-                               background=theme.FIELD, foreground=theme.TEXT, selectbackground=theme.SELECT,
-                               selectforeground=theme.TEXT, highlightthickness=1, highlightbackground=theme.BORDER,
-                               highlightcolor=theme.BORDER, borderwidth=0, font=theme.FONT)
-        self.list.insert('end', '  Connect to the game to list the places you can warp to.')
-        self.list.itemconfigure(0, foreground=theme.MUTED)
-        self.list.pack(fill='both', expand=True, pady=(0, 8))
-        actions = theme.FlowBar(warp_body, style='Card.TFrame')
-        actions.pack(fill='x')
-        self.warp_btn = theme.pill(actions, 'Warp', command=self.warp, state='disabled', canvas_bg=theme.PANEL)
-        self.age_btn = theme.pill(actions, 'Switch age', command=self.switch_age, kind=2, state='disabled',
+        age, age_body = theme.section(page, 'Age')
+        age.pack(fill='x', pady=(12, 0))
+        age_bar = theme.FlowBar(age_body, style='Card.TFrame')
+        age_bar.pack(fill='x')
+        self.age_btn = theme.pill(age_bar, 'Switch age', command=self.switch_age, kind=2, state='disabled',
                                  canvas_bg=theme.PANEL)
+
+        warp, warp_body = theme.section(page, 'Warp')
+        warp.pack(fill='x', pady=(12, 0))
+        self.warp_hint = ttk.Label(warp_body, text='Connect to the game: a button for each place you can warp to '
+                                   'shows here. Click one to go there.', style='CardMuted.TLabel', justify='left')
+        self.warp_hint.pack(anchor='w')
+        self.warp_bar = theme.FlowBar(warp_body, style='Card.TFrame')
+        self.warp_bar.pack(fill='x')
+        self.warp_btns = []
+        self._allowed = False
         self.note = ttk.Label(warp_body, text='', style='CardMuted.TLabel', justify='left')
         self.note.pack(anchor='w', pady=(8, 0))
-        theme.watch_wrap(self, [self.why, self.note])
+        theme.watch_wrap(self, [self.why, self.note, self.warp_hint])
         self.after(200, self._drain)
         self.refresh_availability()
 
@@ -121,12 +126,9 @@ class Page(ttk.Frame):
         subprocess.Popen(mod.play_command(exe), cwd=str(Path(exe).parent), env=env)
         self.note.configure(text='Longshot is starting with the cheats connection. Press Connect once it is up.')
 
-    def warp(self):
-        picked = self.list.curselection()
-        rows = getattr(self, '_destinations', None) or []
-        if not picked or not self.link or picked[0] >= len(rows):     # (the hint line before the list comes in)
+    def warp(self, row):
+        if not self.link or not self._allowed:
             return
-        row = rows[picked[0]]
         self._ask('teleport', to=row.get('index'))
 
     def switch_age(self):
@@ -231,12 +233,20 @@ class Page(ttk.Frame):
             self.note.configure(text='Warp and Switch age wait until the event or the load has finished.')
 
     def _show_warps(self, reply):
-        self.list.delete(0, 'end')
+        for b in self.warp_btns:
+            b.destroy()
         self._destinations = reply.get('destinations') if isinstance(reply.get('destinations'), list) else []
-        for row in self._destinations:
-            self.list.insert('end', control_client.destination_label(row))
+        state = 'normal' if self._allowed else 'disabled'
+        self.warp_btns = [theme.pill(self.warp_bar, control_client.warp_label(row), command=lambda r=row: self.warp(r),
+                                     kind=1 + i % 3, state=state, canvas_bg=theme.PANEL)
+                          for i, row in enumerate(self._destinations) if isinstance(row, dict)]
+        self.warp_hint.configure(text='Click a place to warp there (the map for Link\'s age now).' if self.warp_btns
+                                 else 'The game listed no places to warp to.')
+        self.warp_bar._width = 0                  # (laid out again now, and at the next size change)
+        self.warp_bar._layout(max(self.warp_bar.winfo_width(), 300))
 
     def _set_actions(self, on):
+        self._allowed = bool(on)
         state = 'normal' if on else 'disabled'
-        self.warp_btn.set_state(state)
-        self.age_btn.set_state(state)
+        for b in [self.age_btn] + self.warp_btns:
+            b.set_state(state)

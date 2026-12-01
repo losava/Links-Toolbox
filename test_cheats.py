@@ -126,7 +126,7 @@ def test_parse_and_states():
     assert cc.hearts_line(13, 20) == '3 1/4 / 5'
     shown = cc.readout(reply)
     assert shown['rupees'] == 30 and shown['age'] == 'child'
-    assert shown['xyz'].startswith('1.5')
+    assert shown['xyz'].startswith('1.5') and shown['map'] == 'Kokiri Forest'
     assert cc.actions_allowed(reply) is True
     loading = json.loads(json.dumps(STATUS))
     loading['game']['loading'] = True
@@ -139,6 +139,9 @@ def test_parse_and_states():
     assert cc.actions_allowed(menu) is False
     assert cc.actions_allowed({'ok': False}) is False
     assert cc.destination_label({'index': 1, 'child': 'A', 'adult': 'B'}) == '1:  A  /  B'
+    assert cc.warp_label({'index': 0, 'child': 'KokiriForest_Child', 'adult': 'KokiriForest_Adult'}) == 'Kokiri Forest'
+    assert cc.warp_label({'index': 2, 'child': 'DekuTree_Child', 'adult': 'ForestTemple'}) == 'Deku Tree / Forest Temple'
+    assert cc.warp_label({'index': 3}) == '3' and cc.warp_label(None) == ''
     ok, why = cc.cheats_available('Triforce', True)
     assert ok is False and 'Triforce' in why
     ok, why = cc.cheats_available('NX2navi', False)

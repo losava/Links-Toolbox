@@ -87,7 +87,7 @@ def readout(reply):
         'hearts': hearts_line(game.get('life'), game.get('max_life')),
         'rupees': game.get('rupees') if isinstance(game.get('rupees'), int) else '—',
         'age': game.get('age') or '—',
-        'map': game.get('map') or (reply or {}).get('map') or '—',
+        'map': map_name(game.get('map') or (reply or {}).get('map')) or '—',
         'xyz': f'{bit(pos[0] if len(pos) > 0 else None)}, {bit(pos[1] if len(pos) > 1 else None)}, '
                f'{bit(pos[2] if len(pos) > 2 else None)}',
     }
@@ -100,6 +100,24 @@ def destination_label(row):
     child = row.get('child') or '—'
     adult = row.get('adult') or '—'
     return f'{row.get("index", "?")}:  {child}  /  {adult}'
+
+
+def map_name(name):
+    """A map's name as a button shows it: 'KokiriForest_Child' -> 'Kokiri Forest'."""
+    import re
+    name = re.sub(r'_(Child|Adult)$', '', str(name or ''))
+    name = name.replace('_', ' ')
+    return re.sub(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', name).strip()
+
+
+def warp_label(row):
+    """One teleport destination as its button: the place, and both ages' maps when they differ."""
+    if not isinstance(row, dict):
+        return ''
+    child, adult = map_name(row.get('child')), map_name(row.get('adult'))
+    if child and adult and child != adult:
+        return f'{child} / {adult}'
+    return child or adult or str(row.get('index', '?'))
 
 
 def encode(req_id, cmd, **args):

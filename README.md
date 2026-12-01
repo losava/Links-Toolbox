@@ -10,8 +10,9 @@ One small Windows app for everything around the game:
 - **Switch your mods on and off** and set their order before you play. Clashes are shown, and packs two mods both change are merged for you.
 - **Edit your saves** (hearts, magic, rupees, items, ammo, bottles, keys and story progress) using the names the game itself uses.
 - **Cheats while you play (Longshot):** warp anywhere and switch Link's age with the game's own debug tools, and watch your hearts, rupees and position live.
+- **A song player:** Link plays the game's songs, your own, songs from [Ocarina Hero](https://ocarinahero.app/#catalog) or a MIDI file on his ocarina for you. The same songs (or any MIDI file) can also play on **stepper motors** or a synth.
 
-A sidebar opens Home, My Mods, GameBanana, the save editor, Cheats and Settings.
+A sidebar opens Home, My Mods, GameBanana, the save editor, Cheats & Song Player, and Settings.
 
 ![Home: the game, Play, Start with cheats connection, and your mods](docs/home.png)
 
@@ -87,7 +88,7 @@ They're made for **Ocarina of Time v131072** built with Longshot, and may not wo
 ## Features
 
 ### Home
-The game you are playing and its Longshot (or Triforce) version, a gold **Play** button, **Start with cheats connection** (see [Cheats](#cheats-longshot)), **Open Longshot Launcher**, **Switch game version**, and three counts: installed mods, mods turned on, and mods that lose a file to another mod. Under that, a short list. Click **On** to turn a mod on or off. **Play** uses the same path as **Save and play**, including `Longshot.exe play --profile` on a new launcher build. If the game needs building first, Play stays grey and says so: press **Build game** on My Mods. Home can also follow the build you pick in the Longshot Launcher, and tells you once a day when a newer Longshot is out (it only opens the launcher: it never downloads or builds anything itself).
+The game you are playing and its Longshot (or Triforce) version, a gold **Play** button, **Start with cheats connection** (see [Cheats & Song Player](#cheats--song-player-longshot)), **Open Longshot Launcher**, **Switch game version**, and three counts: installed mods, mods turned on, and mods that lose a file to another mod. Under that, a short list. Click **On** to turn a mod on or off. **Play** uses the same path as **Save and play**, including `Longshot.exe play --profile` on a new launcher build. If the game needs building first, Play stays grey and says so: press **Build game** on My Mods. Home can also follow the build you pick in the Longshot Launcher, and tells you once a day when a newer Longshot is out (it only opens the launcher: it never downloads or builds anything itself).
 
 ### My Mods
 - **Game** at the top picks whose mods you see: each game's `mods` folder (Triforce and NX2navi share one, Longshot has its own), plus any you keep from Settings, Folders. Save and play starts that game.
@@ -108,7 +109,7 @@ The game you are playing and its Longshot (or Triforce) version, a gold **Play**
 ### GameBanana
 **Discover mods** lists Ocarina of Time mods from [GameBanana](https://gamebanana.com/games/26242) (newest, most liked, most downloaded, most viewed), with search, a **Big** view and **Cards**, and endless scrolling. Each card shows the picture, the author, likes, downloads and views. **View mod** shows the files and installs one into the toolbox: the same checks as pasting a link (GameBanana's virus-scan result, an MD5 check, then the usual import, including a script pack that is not a mod). **Mod page** opens the site. **From a link** on that page pastes a `https://gamebanana.com/mods/...` address and runs the same steps. Pictures are kept in a small cache on your PC. A mod GameBanana has given a content rating is marked, not hidden. Installed mods are watched for updates: see [Find mods on GameBanana](#find-mods-on-gamebanana-and-keep-them-up-to-date).
 
-### Cheats (Longshot)
+### Cheats & Song Player (Longshot)
 Connects to Longshot's own [control bridge](https://git.magicbean.dev/MagicBeanDev/Longshot/src/branch/main/docs/dev/reference/control-bridge.md) while you play:
 
 - **Now:** your hearts, rupees, age, map and position, live.
@@ -119,7 +120,24 @@ Warp and Switch age are the game's own debug tools (the same teleport and age sw
 
 **How to use it:** press **Start with cheats connection** (on Cheats or on Home), not Play: the bridge is only on when the game starts that way. Once you're in the game, press **Connect**. It works with a game built by the new Longshot Launcher.
 
-![The Cheats page](docs/cheats.png)
+![The Cheats & Song Player page: the game now, Age, and the Ocarina](docs/cheats.png)
+
+#### Ocarina
+Pick a song and Link plays it: the toolbox takes the ocarina out (D-pad left) and presses its buttons for you, as you would (L R A Y X for D F A B and the high D; the D-pad bends a note a semitone and the stick a whole tone).
+
+- **The game's songs:** a button for each of the twelve, from Zelda's Lullaby to the Prelude of Light.
+- **Your songs:** **Add song...** saves one as its own button, with its name, notes and **BPM**. Type the notes in (`D F A B D^`, with `A+`/`A-` for a semitone bend, `A++`/`A--` for a whole tone, `A/0.5` for half a beat and `.` for a rest), paste a song's link from [Ocarina Hero](https://ocarinahero.app/#catalog) and press **Get notes** (it reads that one song's notes, with their real timing, when you ask), or **Import MIDI...** (it takes the melody part you pick and fits it to the ocarina).
+- **BPM:** a slider and a box. The timing follows the game's own frame rate, so a song keeps its speed however fast the game runs.
+- **Stop**, or press **B** in the game to put the ocarina away: the song stops at once and nothing else gets pressed. Long songs are sent in pieces (the game queues 256 presses at a time).
+
+#### Synth Player (stepper motors)
+Plays songs on stepper motors instead of the game, with no game connection needed: pick your board's USB (COM) port (an Arduino shows by its name, like *USB-SERIAL CH340 (COM5)*) and the baud its sketch reads MIDI at (115200 by default), and the toolbox sends the MIDI notes itself, so loopMIDI and Hairless MIDI-Serial aren't needed. Close Hairless or the Arduino IDE first: only one program can use the port. A Windows MIDI device (for a synth) works too.
+
+- **Play a MIDI file...:** the song as written (its real pitches and tempo changes), one part or all of them.
+- **Play a song...:** the game's songs and yours, from their ocarina notes.
+- **Play my notes** and **Stop** (it lets go of every note).
+
+![The Synth Player (stepper motors) section](docs/song-player.png)
 
 ### Save editor
 Pick the **Game** whose saves you're editing (Triforce, NX2navi or Longshot: each keeps its own saves, and the top bar always shows which one and its folder), then a save slot. Each slot shows its summary and the picture the game took when you last saved.
@@ -273,5 +291,7 @@ Link's Tool Box is free. If it helped you and you'd like to say thanks, you can 
 Link's Tool Box by **Cum_Dumpster**, released under the [MIT License](LICENSE).
 
 Made for [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot) (by MagicBeanDev and the Longshot contributors, a continuation of Hookshot by NotRexed). It also works with [Triforce](https://git.triforceproject.com/triforce/source). Neither is part of this project, and neither ships with it.
+
+The song player's Ocarina Hero support reads songs from [ocarinahero.app](https://ocarinahero.app/) (by ArielFalcon) only when you paste a link; none of its songs ship with the toolbox, and this project is not affiliated with it. The idea of playing songs for you comes from the Ocarina Player mod for the Switch emulators.
 
 This is a fan-made tool, not affiliated with or endorsed by Nintendo. The source code in this repository contains no game files. The included mods are changed copies of a few game files, and are only in the release download. You need your own copy of the game.

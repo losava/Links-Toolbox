@@ -163,7 +163,7 @@ Inventory tab to try them.
  THE PAGES
 -------------------------------------------------------------------------------
 
- The sidebar is Home, My Mods, GameBanana, Save editor, Cheats and Settings.
+ The sidebar is Home, My Mods, GameBanana, Save editor, Cheats & Song Player, and Settings.
  Settings holds Folders, Look and Updates.
 
  HOME
@@ -172,7 +172,7 @@ Inventory tab to try them.
    or off. Play saves your mods and starts the game, the same way Save and
    play does. If the game needs building first, Play stays grey and says so.
    Start with cheats connection starts the game with the Cheats page's
-   connection on (see CHEATS).
+   connection on (see CHEATS & SONG PLAYER).
 
  MY MODS
    Game (at the top): whose mods you see - each game's "mods" folder
@@ -233,7 +233,7 @@ Inventory tab to try them.
    "Update from GameBanana" button: the new file, checked the same way,
    replaces the old one. Mods added another way aren't looked up.
 
- CHEATS (Longshot)
+ CHEATS & SONG PLAYER (Longshot)
    Connects to Longshot's own control bridge while you play: your hearts,
    rupees, age, map and position live, Switch age, and a button for each
    place you can warp to. These are the game's own debug tools (its Debug
@@ -241,6 +241,21 @@ Inventory tab to try them.
    Nothing reads or writes the game's memory.
    Press "Start with cheats connection" (on Cheats or Home), not Play: the
    bridge is only on when the game starts that way. Then press Connect.
+
+   Ocarina: pick a song and Link plays it (the toolbox takes the ocarina out
+   and presses its buttons for you). The game's twelve songs have buttons;
+   Add song... saves your own (type the notes, paste an ocarinahero.app song
+   link and press Get notes, or Import MIDI...), each with its BPM. Notes:
+   D F A B D^ (D^ is the high D), A+ / A- bend a semitone, A++ / A-- a whole
+   tone, A/0.5 is half a beat, . is a rest. Stop, or press B in the game, and
+   the song stops at once.
+
+   Synth Player (stepper motors): plays songs on stepper motors with no game
+   connection. Pick your board's USB (COM) port and baud (115200 by
+   default); the toolbox sends the MIDI notes itself, so loopMIDI and
+   Hairless aren't needed (close them and the Arduino IDE first). Play a
+   MIDI file... plays a song as written; Play a song... plays the game's
+   songs and yours. A Windows MIDI device (a synth) works too.
 
  SAVE EDITOR
    Pick the Game at the top (Triforce, NX2navi or Longshot: each keeps its

@@ -78,19 +78,26 @@ class Page(ttk.Frame):
         ttk.Label(mine, text='Your own notes', style='Card.TLabel').pack(side='left')
         self.own_notes = tk.StringVar(value='D F A B D^')
         ttk.Entry(mine, textvariable=self.own_notes, width=34).pack(side='left', padx=(8, 0))
-        ttk.Label(mine, text='Tempo', style='Card.TLabel').pack(side='left', padx=(14, 0))
-        self.tempo = tk.StringVar(value='100 %')
-        ttk.Combobox(mine, textvariable=self.tempo, values=('100 %', '75 %', '50 %'), width=7,
-                     state='readonly').pack(side='left', padx=(6, 0))
         self.take_out = tk.BooleanVar(value=True)
         ttk.Checkbutton(mine, text='Take the ocarina out first', variable=self.take_out).pack(side='left', padx=(14, 0))
+        speed = ttk.Frame(oc_body, style='Card.TFrame')
+        speed.pack(fill='x', pady=(6, 0))
+        ttk.Label(speed, text='Speed %', style='Card.TLabel').pack(side='left')
+        self.tempo = tk.StringVar(value='100')
+        self.speed_scale = ttk.Scale(speed, from_=25, to=200, length=220, value=100,
+                                     command=self._slid)
+        self.speed_scale.pack(side='left', padx=(8, 0))
+        self.tempo.trace_add('write', lambda *_: self.speed_scale.set(self.speed()))
+        ttk.Spinbox(speed, textvariable=self.tempo, from_=25, to=200, increment=5, width=6).pack(side='left', padx=(8, 0))
+        ttk.Label(speed, text='(25 to 200; 100 is normal, lower is slower)', style='CardMuted.TLabel').pack(
+            side='left', padx=(8, 0))
         acts = theme.FlowBar(oc_body, style='Card.TFrame')
         acts.pack(fill='x', pady=(6, 0))
         self.own_btn = theme.pill(acts, 'Play my notes', command=self.play_own, state='disabled',
                                   canvas_bg=theme.PANEL)
         self.stop_btn = theme.pill(acts, 'Stop', command=self.stop_song, kind=3, state='disabled',
                                    canvas_bg=theme.PANEL)
-        theme.pill(acts, 'Save as a song...', command=self.save_song, kind=2, canvas_bg=theme.PANEL)
+        theme.pill(acts, 'Add song...', command=self.save_song, kind=2, canvas_bg=theme.PANEL)
         self.forget_btn = theme.pill(acts, 'Forget a song...', command=self.forget_song, kind=3,
                                      canvas_bg=theme.PANEL)
         ttk.Label(oc_body, text='Notes: D F A B D^ (D^ is the high D). Bend one after it: + or - a semitone (the '
@@ -183,14 +190,22 @@ class Page(ttk.Frame):
             return
         self._ask('teleport', to=row.get('index'))
 
+    def _slid(self, value):
+        if round(float(value)) != self.speed():
+            self.tempo.set(str(round(float(value))))
+
+    def speed(self):
+        """The speed box as a percent, 25 to 200 (100 when it is not a number)."""
+        try:
+            return max(25, min(200, round(float(str(self.tempo.get()).strip().rstrip('%')))))
+        except ValueError:
+            return 100
+
     def play_notes(self, notes, take_out=None):
         """Plays notes on the ocarina through the bridge (its timed presses); the reply comes at once (no wait)."""
         if not self.link or not self._allowed:
             return
-        try:
-            tempo = int(str(self.tempo.get()).split()[0])
-        except (ValueError, IndexError):
-            tempo = 100
+        tempo = self.speed()
         steps = control_client.song_steps(notes, tempo, self.take_out.get() if take_out is None else take_out)
         self._ask('sequence', steps=steps, units='frames', wait=False)
 
@@ -242,7 +257,7 @@ class Page(ttk.Frame):
             return
         mod = sys.modules.get('mod_loader')
         ask = getattr(mod, 'ask_text', None)
-        name = ask(self, 'Save as a song', f'A name for this song:\n{notes}') if ask else None
+        name = ask(self, 'Add song', f'A name for this song:\n{notes}') if ask else None
         if not name:
             return
         rows = [r for r in self.your_songs() if r['name'].lower() != name.strip().lower()]

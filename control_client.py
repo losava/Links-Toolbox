@@ -144,29 +144,55 @@ NOTE_HOLD = 6                     # frames each button is held
 TAKE_OUT_WAIT = 50                # frames for Link to take the ocarina out before the first note
 
 
+# Bends, held with a note as the remake bends it: + / - a semitone (the D-pad up / down), ++ / -- a whole tone (the
+# left stick up / down); # is the same as +. A . is a rest (one note's time).
+BENDS = {'': None, '+': 'UP', '-': 'DOWN', '++': 'LUP', '--': 'LDOWN'}
+REST = '.'
+
+
 def parse_notes(text):
-    """'D F A B D^' (also 'd5'/"D'" for the high D, commas or spaces between) -> the notes; ValueError naming a bad one."""
+    """'D F A B D^' -> the notes. A note may carry a bend (A+, F-, D++, B--, A#), and '.' is a rest. The high D is
+    D^ (also D' or D5). Commas or spaces between. ValueError naming a bad one."""
+    import re
     out = []
     for raw in str(text or '').replace(',', ' ').split():
-        n = raw.strip().upper().replace("'", '^').replace('5', '^').replace('4', '')
-        if n not in NOTE_BUTTONS:
-            raise ValueError(f'"{raw}" is not a note: use D F A B D^ (D^ is the high D)')
-        out.append(n)
-    if not out:
+        t = raw.strip().upper().replace("'", '^').replace('#', '+')
+        if t == REST:
+            out.append(REST)
+            continue
+        m = re.fullmatch(r'(D\^|D5|D4|D|F|A|B)(\+\+|--|\+|-)?', t)
+        if not m:
+            raise ValueError(f'"{raw}" is not a note: use D F A B D^ (D^ is the high D), a bend after one '
+                             '(A+ A- A++ A--), or . for a rest')
+        note = {'D5': 'D^', 'D4': 'D'}.get(m.group(1), m.group(1))
+        out.append(note + (m.group(2) or ''))
+    if not any(n != REST for n in out):
         raise ValueError('no notes: type them like D F A B D^')
     return out
 
 
+def split_note(token):
+    """'A++' -> ('A', '++'); 'D^-' -> ('D^', '-')."""
+    base = token.rstrip('+-')
+    return base, token[len(base):]
+
+
 def song_steps(notes, tempo=100, take_out=True):
     """The bridge's sequence steps that play notes: the ocarina taken out first (optional), then each note's button
-    held NOTE_HOLD frames, NOTE_GAP frames apart (longer at a slower tempo)."""
+    held NOTE_HOLD frames, NOTE_GAP frames apart (longer at a slower tempo); a bend is held from just before its
+    note to its end, and a rest waits one note's time."""
     gap = max(NOTE_HOLD + 2, round(NOTE_GAP * 100 / max(25, int(tempo))))
     steps, at = [], 0
     if take_out:
         steps.append({'buttons': TAKE_OUT, 'at': 0, 'frames': NOTE_HOLD})
         at = TAKE_OUT_WAIT
-    for n in notes:
-        steps.append({'buttons': NOTE_BUTTONS[n], 'at': at, 'frames': NOTE_HOLD})
+    for token in notes:
+        if token != REST:
+            base, bend = split_note(token)
+            if BENDS.get(bend):
+                lead = min(2, at)
+                steps.append({'buttons': BENDS[bend], 'at': at - lead, 'frames': NOTE_HOLD + lead})
+            steps.append({'buttons': NOTE_BUTTONS[base], 'at': at, 'frames': NOTE_HOLD})
         at += gap
     return steps
 

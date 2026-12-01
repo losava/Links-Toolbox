@@ -159,6 +159,18 @@ def test_parse_and_states():
     assert slow[0]['at'] == 0 and slow[1]['at'] == 2 * cc.NOTE_GAP
     assert all(len(cc.parse_notes(notes)) >= 5 for _name, notes in cc.SONGS) and len(cc.SONGS) == 12
     assert set(cc.NOTE_BUTTONS.values()) == {'L', 'R', 'A', 'Y', 'X'}
+    # bends (held with the note, from just before it) and rests
+    assert cc.parse_notes('a+ F- D++ b-- A# . d^ d5') == ['A+', 'F-', 'D++', 'B--', 'A+', '.', 'D^', 'D^']
+    bent = cc.song_steps(cc.parse_notes('A+ . D^--'), 100, take_out=False)
+    assert [(x['buttons'], x['at']) for x in bent] == [('UP', 0), ('A', 0), ('LDOWN', 2 * cc.NOTE_GAP - 2),
+                                                      ('X', 2 * cc.NOTE_GAP)], bent
+    for bad in ('A+++', '.', 'Ab'):
+        try:
+            cc.parse_notes(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
     ok, why = cc.cheats_available('Triforce', True)
     assert ok is False and 'Triforce' in why
     ok, why = cc.cheats_available('NX2navi', False)

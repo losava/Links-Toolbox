@@ -69,8 +69,12 @@ class Page(ttk.Frame):
         self.song_btns = [theme.pill(songs, name, command=lambda n=notes: self.play_song(n), kind=1 + i % 3,
                                      state='disabled', canvas_bg=theme.PANEL)
                           for i, (name, notes) in enumerate(control_client.SONGS)]
+        self.yours_label = ttk.Label(oc_body, text='Your songs', style='CardTitle.TLabel')
+        self.yours_bar = theme.FlowBar(oc_body, style='Card.TFrame')
+        self.your_btns = []
         mine = ttk.Frame(oc_body, style='Card.TFrame')
         mine.pack(fill='x', pady=(8, 0))
+        self._mine = mine
         ttk.Label(mine, text='Your own notes', style='Card.TLabel').pack(side='left')
         self.own_notes = tk.StringVar(value='D F A B D^')
         ttk.Entry(mine, textvariable=self.own_notes, width=34).pack(side='left', padx=(8, 0))
@@ -86,6 +90,14 @@ class Page(ttk.Frame):
                                   canvas_bg=theme.PANEL)
         self.stop_btn = theme.pill(acts, 'Stop', command=self.stop_song, kind=3, state='disabled',
                                    canvas_bg=theme.PANEL)
+        theme.pill(acts, 'Save as a song...', command=self.save_song, kind=2, canvas_bg=theme.PANEL)
+        self.forget_btn = theme.pill(acts, 'Forget a song...', command=self.forget_song, kind=3,
+                                     canvas_bg=theme.PANEL)
+        ttk.Label(oc_body, text='Notes: D F A B D^ (D^ is the high D). Bend one after it: + or - a semitone (the '
+                  'D-pad), ++ or -- a whole tone (the left stick), so A+ or D^--. A . is a rest. Tabs from '
+                  'ocarinahero.app can be typed in this way.', style='CardMuted.TLabel',
+                  justify='left').pack(anchor='w', pady=(6, 0))
+        self.oc_notation = oc_body.winfo_children()[-1]
         ttk.Label(oc_body, text='Check the notes (with the ocarina out): each button should play the note it '
                   'names. Tell the toolbox\'s author if one is wrong.', style='CardMuted.TLabel',
                   justify='left').pack(anchor='w', pady=(8, 0))
@@ -108,7 +120,8 @@ class Page(ttk.Frame):
         self._allowed = False
         self.note = ttk.Label(warp_body, text='', style='CardMuted.TLabel', justify='left')
         self.note.pack(anchor='w', pady=(8, 0))
-        theme.watch_wrap(self, [self.why, self.note, self.warp_hint, self.oc_hint, self.oc_check])
+        theme.watch_wrap(self, [self.why, self.note, self.warp_hint, self.oc_hint, self.oc_check, self.oc_notation])
+        self._show_your_songs()
         self.after(200, self._drain)
         self.refresh_availability()
 
@@ -191,6 +204,60 @@ class Page(ttk.Frame):
             self.note.configure(text=str(err))
             return
         self.play_notes(notes)
+
+    # -- your own songs, kept in the toolbox's settings
+    @staticmethod
+    def your_songs():
+        rows = nxsave.load_settings().get('ocarina_songs')
+        return [r for r in rows if isinstance(r, dict) and r.get('name') and r.get('notes')]             if isinstance(rows, list) else []
+
+    def _keep_songs(self, rows):
+        nxsave.save_settings({**nxsave.load_settings(), 'ocarina_songs': rows})
+        self._show_your_songs()
+
+    def _show_your_songs(self):
+        for b in self.your_btns:
+            b.destroy()
+        rows = self.your_songs()
+        state = 'normal' if self._allowed else 'disabled'
+        self.your_btns = [theme.pill(self.yours_bar, r['name'], command=lambda n=r['notes']: self.play_song(n),
+                                     kind=1 + i % 3, state=state, canvas_bg=theme.PANEL)
+                          for i, r in enumerate(rows)]
+        if rows:
+            self.yours_label.pack(anchor='w', pady=(10, 0), before=self._mine)
+            self.yours_bar.pack(fill='x', pady=(4, 0), before=self._mine)
+            self.yours_bar._width = 0
+            self.yours_bar._layout(max(self.yours_bar.winfo_width(), 300))
+        else:
+            self.yours_label.pack_forget()
+            self.yours_bar.pack_forget()
+        self.forget_btn.set_state('normal' if rows else 'disabled')
+
+    def save_song(self):
+        """The notes in the box kept as a song of your own (a button), by a name you give."""
+        try:
+            notes = ' '.join(control_client.parse_notes(self.own_notes.get()))
+        except ValueError as err:
+            self.note.configure(text=str(err))
+            return
+        mod = sys.modules.get('mod_loader')
+        ask = getattr(mod, 'ask_text', None)
+        name = ask(self, 'Save as a song', f'A name for this song:\n{notes}') if ask else None
+        if not name:
+            return
+        rows = [r for r in self.your_songs() if r['name'].lower() != name.strip().lower()]
+        self._keep_songs(rows + [{'name': name.strip()[:40], 'notes': notes}])
+        self.note.configure(text=f'Saved "{name.strip()[:40]}".')
+
+    def forget_song(self):
+        rows = self.your_songs()
+        mod = sys.modules.get('mod_loader')
+        pick = getattr(mod, 'pick_one', None)
+        if not rows or pick is None:
+            return
+        gone = pick(self, 'Forget a song', [f'{r["name"]}:  {r["notes"]}' for r in rows], rows)
+        if gone is not None:
+            self._keep_songs([r for r in rows if r is not gone])
 
     def stop_song(self):
         """Lets go of every button the bridge holds or has queued (the song stops)."""
@@ -314,5 +381,6 @@ class Page(ttk.Frame):
     def _set_actions(self, on):
         self._allowed = bool(on)
         state = 'normal' if on else 'disabled'
-        for b in [self.age_btn, self.own_btn, self.stop_btn] + self.warp_btns + self.song_btns + self.note_btns:
+        for b in ([self.age_btn, self.own_btn, self.stop_btn] + self.warp_btns + self.song_btns + self.note_btns
+                  + self.your_btns):
             b.set_state(state)

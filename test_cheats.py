@@ -409,15 +409,31 @@ def test_ocarina_hero():
     ev = [(0, 0x95, 60, 100), (0, 0x95, 64, 100), (0, 0x9B, 96, 100),      # a chord on channel 6, a high note on 12
           (0.5, 0x95, 67, 100), (0.5, 0x95, 30, 100),                      # five notes at once: the oldest is taken over
           (1, 0x85, 60, 0), (1, 0x85, 64, 0), (1, 0x8B, 96, 0), (1, 0x85, 67, 0), (1, 0x85, 30, 0)]
-    out = midi_out.for_steppers(ev)
+    out = midi_out.for_steppers(ev, clean=None)
     ons = [(st & 0x0F, p) for _t, st, p, _v in out if st & 0xF0 == 0x90]
     offs = [(st & 0x0F, p) for _t, st, p, _v in out if st & 0xF0 == 0x80]
     assert ons == [(0, 60), (1, 64), (2, 72), (3, 67), (0, 42)], ons      # (96 -> 72, 30 -> 42)
     assert sorted(offs) == sorted([(1, 64), (2, 72), (3, 67), (0, 42)]), offs   # (60 was taken over: no off)
     assert all(36 <= p <= 83 and st & 0x0F < 4 for _t, st, p, _v in out)
     # a note-off arriving after the next note started on that motor does not stop it
-    late = midi_out.for_steppers([(0, 0x90, 60, 100), (0.5, 0x90, 62, 100), (0.6, 0x80, 60, 0), (1, 0x80, 62, 0)], motors=1)
+    late = midi_out.for_steppers([(0, 0x90, 60, 100), (0.5, 0x90, 62, 100), (0.6, 0x80, 60, 0), (1, 0x80, 62, 0)],
+                                 motors=1, clean=None)
     assert [(t, st) for t, st, _p, _v in late] == [(0, 0x90), (0.5, 0x90), (1, 0x80)], late
+    # the motors' clean notes: the song moves as a whole onto them (Song of Storms' D F D^ off the rough D4)
+    storms = cc.notes_events(cc.parse_notes('D F D^ D F D^'), 150)
+    played = [p for _t, st, p, _v in midi_out.for_steppers(storms) if st & 0xF0 == 0x90]
+    assert all(p in midi_out.STEPPER_CLEAN for p in played) and played[:3] == [65, 68, 77], played   # (up 3)
+    assert played[1] - played[0] == 3 and played[2] - played[0] == 12                      # (the tune is kept)
+    assert midi_out.song_shift([70, 72, 75]) == 0                                           # (already clean: stays)
+    assert midi_out.song_shift([]) == 0
+    # every ocarina song lands wholly on clean notes
+    for _name, notes in cc.SONGS:
+        got = [p for _t, st, p, _v in midi_out.for_steppers(cc.notes_events(cc.parse_notes(notes))) if st & 0xF0 == 0x90]
+        assert all(p in midi_out.STEPPER_CLEAN for p in got), (_name, got)
+    # a rough note left after the move goes to its nearest clean octave; one with no clean octave stays in range
+    assert midi_out.fit_pitch(62, 36, 83, midi_out.STEPPER_CLEAN) == 74        # (D4 -> D5)
+    assert midi_out.fit_pitch(40, 36, 83, midi_out.STEPPER_CLEAN) == 76        # (E2 -> E5)
+    assert midi_out.fit_pitch(62, 36, 83, frozenset()) == 62
     assert cc.fit_pitches([86, 88, 74]) == [74, 76, 62] and cc.fit_pitches([40]) == [64]
     assert set(cc.OCARINA_PITCH) == set(range(60, 77))
     assert all(cc.parse_notes(n) for n in cc.OCARINA_PITCH.values())

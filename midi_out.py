@@ -155,21 +155,43 @@ def open_output(target):
 # on a channel replaces the first, any note-off on it stops the motor, and notes above B5 may not start (the motor binds).
 MOTORS = 4
 STEPPER_LOW, STEPPER_HIGH = 36, 83          # C2 to B5: what the sketch plays without stalling
+# The notes the owner's motors play cleanly, measured from two recordings of a C2-B5 scale (clean in both): A#2-C#3,
+# F3-F#3, A3-B3 and all of F4-B5. Others shake in the motors' rough band (D4 growls, for one).
+# shortcut: one board's measurement in code; make it a setting (with a scale test button) if other boards need it.
+STEPPER_CLEAN = frozenset([46, 47, 48, 49, 53, 54, 57, 58, 59] + list(range(65, 84)))
 
 
-def for_steppers(events, motors=MOTORS, low=STEPPER_LOW, high=STEPPER_HIGH):
-    """events [(seconds, status, pitch, velocity)] (in time order) remade for a stepper board: each note goes to a free
-    motor (channels 1 to motors; when all are busy, the one playing longest is taken over), moved by octaves into
-    low..high, and its note-off goes only to the motor still playing it."""
+def song_shift(pitches, clean=STEPPER_CLEAN):
+    """The whole-song move, in semitones (-24 to 24), that puts the most of pitches on clean notes; the smallest move
+    wins a tie, so a song that already fits stays where it is."""
+    return max(range(-24, 25), key=lambda k: (sum(p + k in clean for p in pitches), -abs(k), k))
+
+
+def fit_pitch(pitch, low, high, clean=None):
+    """pitch moved by octaves into low..high, and onto the nearest clean octave of it when there is one."""
+    while pitch < low:
+        pitch += 12
+    while pitch > high:
+        pitch -= 12
+    if clean and pitch not in clean:
+        octaves = [p for p in range(pitch % 12, high + 1, 12) if p >= low and p in clean]
+        if octaves:
+            pitch = min(octaves, key=lambda p: abs(p - pitch))
+    return pitch
+
+
+def for_steppers(events, motors=MOTORS, low=STEPPER_LOW, high=STEPPER_HIGH, clean=STEPPER_CLEAN):
+    """events [(seconds, status, pitch, velocity)] (in time order) remade for a stepper board: the song moved as a whole
+    onto the motors' clean notes (song_shift), each note then moved by octaves into low..high (and off a rough note when
+    an octave of it is clean), each note on a free motor (channels 1 to motors; when all are busy, the one playing
+    longest is taken over), and its note-off only to the motor still playing it. clean=None: octaves into range only."""
+    shift = song_shift([p for _t, st, p, v in events if st & 0xF0 == 0x90 and v], clean) if clean else 0
     playing = [None] * motors                # per motor: (the note's own channel and pitch, its start, pitch played)
     out = []
     for at, status, pitch, velocity in events:
         key = (status & 0x0F, pitch)
         if status & 0xF0 == 0x90 and velocity:
-            while pitch < low:
-                pitch += 12
-            while pitch > high:
-                pitch -= 12
+            pitch = fit_pitch(pitch + shift, low, high, clean)
             free = [m for m in range(motors) if playing[m] is None]
             motor = free[0] if free else min(range(motors), key=lambda m: playing[m][1])
             playing[motor] = (key, at, pitch)

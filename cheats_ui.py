@@ -103,6 +103,8 @@ class Page(ttk.Frame):
         self.stop_btn = theme.pill(acts, 'Stop', command=self.stop_song, kind=3, state='disabled',
                                    canvas_bg=theme.PANEL)
         theme.pill(acts, 'Add song...', command=self.save_song, kind=2, canvas_bg=theme.PANEL)
+        self.oc_note = ttk.Label(oc_body, text='', style='CardMuted.TLabel', justify='left')
+        self.oc_note.pack(anchor='w', pady=(4, 0))
         self.forget_btn = theme.pill(acts, 'Forget a song...', command=self.forget_song, kind=3,
                                      canvas_bg=theme.PANEL)
         ttk.Label(oc_body, text='Notes: D F A B D^ (D^ is the high D). Bend one after it: + or - a semitone (the '
@@ -121,7 +123,7 @@ class Page(ttk.Frame):
                                      state='disabled', canvas_bg=theme.PANEL)
                           for n in control_client.NOTES]
 
-        st, st_body = theme.section(page, 'Stepper motors (MIDI out)')
+        st, st_body = theme.section(page, 'Synth Player (stepper motors)')
         st.pack(fill='x', pady=(12, 0))
         ttk.Label(st_body, text='Play songs on stepper motors instead of the game: pick your board\'s USB (COM) port '
                   'and the baud its sketch reads MIDI at (close Hairless or the Arduino IDE first), or a MIDI device '
@@ -162,7 +164,7 @@ class Page(ttk.Frame):
         self.note = ttk.Label(warp_body, text='', style='CardMuted.TLabel', justify='left')
         self.note.pack(anchor='w', pady=(8, 0))
         theme.watch_wrap(self, [self.why, self.note, self.warp_hint, self.oc_hint, self.oc_check, self.oc_notation,
-                                self.st_hint, self.st_note])
+                                self.st_hint, self.st_note, self.oc_note])
         self._show_your_songs()
         self.after(200, self._drain)
         self.refresh_availability()
@@ -243,8 +245,11 @@ class Page(ttk.Frame):
         fps = (self._status or {}).get('fps')
         steps = control_client.song_steps(notes, self.speed(), self.take_out.get() if take_out is None else take_out,
                                           fps if isinstance(fps, (int, float)) and fps > 0 else 30)
-        self._ask('sequence', steps=steps, units='frames', wait=False)
-        self._song = {'out': False, 'since': time.monotonic()}
+        first, rest = control_client.next_chunk(steps, 0, control_client.CHUNK)
+        self._ask('sequence', steps=first, units='frames', wait=False)
+        # (a long song's rest goes in pieces; frame0, the frame it started on, comes with the bridge's reply)
+        self._song = {'out': False, 'since': time.monotonic(), 'rest': rest, 'frame0': None}
+        self.oc_note.configure(text='')
 
     def play_song(self, text, bpm=None):
         """Plays a song's notes; a song of your own sets the BPM box to its own first."""
@@ -605,8 +610,14 @@ class Page(ttk.Frame):
                 elif kind == 'did':
                     if payload.get('ok'):
                         self.note.configure(text='Sent.')
+                        if 'queued' in payload and self._song and self._song.get('frame0') is None:
+                            self._song['frame0'] = payload.get('frame') or 0
                     else:
-                        self.note.configure(text=payload.get('message') or payload.get('error') or 'The game refused that.')
+                        why = payload.get('message') or payload.get('error') or 'The game refused that.'
+                        self.note.configure(text=why)
+                        if self._song:            # (a song piece refused: stop it rather than play half)
+                            self.stop_song()
+                            self.oc_note.configure(text=f'The game refused the song: {why}')
         except queue.Empty:
             pass
         try:
@@ -620,8 +631,17 @@ class Page(ttk.Frame):
             if control_client.song_put_away(self._song, reply):
                 self._song = None
                 self.stop_song()
-                self.note.configure(text='The ocarina was put away, so the song stopped.')
-            elif time.monotonic() - self._song['since'] > 2 and not ((reply.get('input') or {}).get('queued')):
+                self.oc_note.configure(text='The ocarina was put away, so the song stopped.')
+            elif self._song.get('rest') and self._song.get('frame0') is not None:
+                queued = (reply.get('input') or {}).get('queued') or 0
+                elapsed = (reply.get('frame') or 0) - self._song['frame0']
+                fps = reply.get('fps') if isinstance(reply.get('fps'), (int, float)) and reply['fps'] > 0 else 30
+                room = control_client.QUEUE_MAX - 16 - queued
+                if self._song['rest'][0]['at'] - elapsed < control_client.LEAD_S * fps and room >= 32:
+                    piece, self._song['rest'] = control_client.next_chunk(self._song['rest'], elapsed, room)
+                    self._ask('sequence', steps=piece, units='frames', wait=False)
+            elif (time.monotonic() - self._song['since'] > 2 and not self._song.get('rest')
+                  and not ((reply.get('input') or {}).get('queued'))):
                 self._song = None             # (the song has finished)
         state = reply.get('state') or '—'
         self._badge.set(f'Connected · {state}')

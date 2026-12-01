@@ -474,6 +474,20 @@ def ocarina_hero_fetch(url, fetch):
     return name, notes, bpm
 
 
+# The bridge queues at most 256 inputs, so a long song goes in pieces: CHUNK steps first, then each next piece once
+# the song is within LEAD_S seconds of it, its times counted from the frame the first piece started on.
+QUEUE_MAX = 256
+CHUNK = 200
+LEAD_S = 3.0
+
+
+def next_chunk(rest, elapsed, room):
+    """(the next piece, the steps left). rest: steps not sent yet, their 'at' counted from the song's first frame;
+    elapsed: frames since then; room: inputs the bridge can still queue. The piece's times are from now."""
+    n = max(0, min(len(rest), room))
+    return [{**s, 'at': max(0, s['at'] - elapsed)} for s in rest[:n]], rest[n:]
+
+
 def song_put_away(song, reply):
     """Watches a song as it plays, one status at a time. The game shows the ocarina out as an event, so an event that
     ends while the song's presses are still queued means the player put the ocarina away (B): True then, and the

@@ -307,6 +307,13 @@ def test_ocarina_hero():
     assert cc.song_put_away(song, st(False, 20))              # put away mid-song
     assert not cc.song_put_away({'out': True}, st(False, 0))  # the song had finished
     assert not cc.song_put_away({'out': True}, None)
+    # long songs go in pieces (the bridge queues 256 inputs): times counted from the song's first frame
+    steps = [{'buttons': 'A', 'at': i * 10, 'frames': 4} for i in range(450)]
+    first, rest = cc.next_chunk(steps, 0, cc.CHUNK)
+    assert len(first) == cc.CHUNK and first[0]['at'] == 0 and len(rest) == 250
+    piece, rest = cc.next_chunk(rest, 1900, 100)
+    assert [x['at'] for x in piece[:2]] == [100, 110] and len(piece) == 100 and len(rest) == 150
+    assert cc.next_chunk(rest, 99999, 10)[0][0]['at'] == 0             # (late: at once, never negative)
     # lengths in beats: A/0.5 is half a beat; the timing keeps to the beat (no drift) at the game's frame rate
     assert cc.parse_notes('A/0.5 f++/1.5 ./2 D/1') == ['A/0.5', 'F++/1.5', './2', 'D']
     assert cc.split_note('D^-/0.25') == ('D^', '-', 0.25) and cc.split_note('.') == ('.', '', 1.0)

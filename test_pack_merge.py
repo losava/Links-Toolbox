@@ -422,7 +422,7 @@ def test_list_hides_loader_folders():
             assert [m.folder for m in mod_loader.scan()] == ['01-A', '_B']
         finally:
             mod_loader.MODS = old
-    assert nxsave.VERSION == '2.5.0'
+    assert nxsave.VERSION == '2.6.0'
     print('ok list')
 
 

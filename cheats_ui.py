@@ -75,6 +75,13 @@ class Page(ttk.Frame):
                           for i, (name, notes) in enumerate(control_client.SONGS)]
         self.yours_label = ttk.Label(oc_body, text='Your songs', style='CardTitle.TLabel')
         self.yours_bar = theme.FlowBar(oc_body, style='Card.TFrame')
+        self.yours_find = ttk.Frame(oc_body, style='Card.TFrame')       # (a search over your songs' buttons)
+        ttk.Label(self.yours_find, text='Search your songs', style='Card.TLabel').pack(side='left')
+        self.your_search = tk.StringVar()
+        ttk.Entry(self.yours_find, textvariable=self.your_search, width=30).pack(side='left', padx=(8, 0))
+        self.yours_count = ttk.Label(self.yours_find, text='', style='CardMuted.TLabel')
+        self.yours_count.pack(side='left', padx=(10, 0))
+        theme.on_typing(self.your_search, self.filter_your_songs)
         self.your_btns = []
         mine = ttk.Frame(oc_body, style='Card.TFrame')
         mine.pack(fill='x', pady=(8, 0))
@@ -256,15 +263,29 @@ class Page(ttk.Frame):
                           for i, r in enumerate(rows)]
         for button, row in zip(self.your_btns, rows):
             button.bind('<Button-3>', lambda e, r=row: self.song_menu(e, r))      # (right-click: Edit, Delete)
+        self._your_rows = rows
         if rows:
             self.yours_label.pack(anchor='w', pady=(10, 0), before=self._mine)
+            self.yours_find.pack(anchor='w', pady=(4, 0), before=self._mine)
             self.yours_bar.pack(fill='x', pady=(4, 0), before=self._mine)
-            self.yours_bar._width = 0
-            self.yours_bar._layout(max(self.yours_bar.winfo_width(), 300))
+            self.filter_your_songs()
         else:
             self.yours_label.pack_forget()
+            self.yours_find.pack_forget()
             self.yours_bar.pack_forget()
         self.forget_btn.set_state('normal' if rows else 'disabled')
+
+    def filter_your_songs(self):
+        """Shows only your songs whose name has every word typed in Search your songs (all of them when it is empty)."""
+        words = self.your_search.get().lower().split()
+        shown = 0
+        for button, row in zip(self.your_btns, getattr(self, '_your_rows', [])):
+            button._hidden = not all(w in row['name'].lower() for w in words)
+            shown += not button._hidden
+        total = len(self.your_btns)
+        self.yours_count.configure(text=f'{shown} of {total}' if words else f'{total} song{"s" * (total != 1)}')
+        self.yours_bar._width = 0
+        self.yours_bar._layout(max(self.yours_bar.winfo_width(), 300))
 
     def song_menu(self, event, row):
         """A song of your own, right-clicked: Edit... or Delete."""
@@ -429,21 +450,29 @@ class Page(ttk.Frame):
         got = synth_ui.ask_ocarina_hero(self, [('Play', 'play'), ('Add to my songs', 'add')])
         if not got:
             return
-        key, song = got
-        try:
-            notes, _melody = control_client.ocarina_hero_file(song['path'])
-        except (OSError, ValueError, KeyError) as err:
-            self.oc_note.configure(text=f'Could not read that song: {err}')
+        key, picked = got
+        if key == 'play':                 # (a song played gets its button too)
+            picked = picked[:1]
+        new, bad = [], 0                  # (every song picked gets a button; one already there is replaced)
+        for song in picked:
+            try:
+                notes, _melody = control_client.ocarina_hero_file(song['path'])
+            except (OSError, ValueError, KeyError):
+                bad += 1
+                continue
+            new.append({'name': song['title'][:40], 'notes': notes, 'bpm': song['bpm']})
+        names = {r['name'].lower() for r in new}
+        self._keep_songs([r for r in self.your_songs() if r['name'].lower() not in names] + new)
+        self.oc_note.configure(text=(f'Added "{new[0]["name"]}" to your songs.' if len(new) == 1 else
+                                     f'Added {len(new)} songs to your songs.')
+                               + (f' {bad} could not be read.' if bad else ''))
+        if key != 'play' or not new:
             return
-        if key == 'add':
-            name = song['title'][:40]
-            rows = [r for r in self.your_songs() if r['name'].lower() != name.lower()]
-            self._keep_songs(rows + [{'name': name, 'notes': notes, 'bpm': song['bpm']}])
-            self.oc_note.configure(text=f'Added "{name}" to your songs.')
-        elif not self.link or not self._allowed:
-            self.oc_note.configure(text='Connect to the game first (Start with cheats connection, then Connect).')
+        if not self.link or not self._allowed:
+            self.oc_note.configure(text=f'Added "{new[0]["name"]}" to your songs. Connect to the game to play it '
+                                   '(Start with cheats connection, then Connect).')
         else:
-            self.play_song(notes, song['bpm'])
+            self.play_song(new[0]['notes'], new[0]['bpm'])
 
     def forget_song(self):
         rows = self.your_songs()

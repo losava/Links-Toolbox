@@ -18,7 +18,8 @@ FOLDER_MAX = 500                 # buttons shown for one folder
 
 def ask_ocarina_hero(parent, actions):
     """A window to search Ocarina Hero's songs in the player's own copy of it (its folder kept in the settings, asked
-    for the first time). actions: the buttons, [(label, key)]. Returns (key, song) or None when closed."""
+    for the first time). Several can be picked (Ctrl or Shift, or Select all). actions: the buttons, [(label, key)].
+    Returns (key, [songs picked]) or None when closed."""
     from tkinter import filedialog
     settings = nxsave.load_settings()
     folder = settings.get('ocarina_hero_folder')
@@ -49,7 +50,8 @@ def ask_ocarina_hero(parent, actions):
     entry.pack(fill='x', pady=(4, 8))
     count = ttk.Label(frm, text='', foreground=theme.MUTED)
     count.pack(anchor='w')
-    box = tk.Listbox(frm, height=18, width=70, activestyle='none', exportselection=False, background=theme.PANEL,
+    box = tk.Listbox(frm, height=18, width=70, activestyle='none', exportselection=False, selectmode='extended',
+                     background=theme.PANEL,
                      foreground=theme.TEXT, selectbackground=theme.SELECT, selectforeground=theme.TEXT,
                      highlightthickness=0, borderwidth=0, font=theme.FONT)
     box.pack(fill='both', expand=True, pady=(4, 8))
@@ -62,20 +64,31 @@ def ask_ocarina_hero(parent, actions):
             box.insert('end', f'{s["title"]}  ·  {s["bpm"]} BPM' + (f'  ·  {s["subtitle"]}' if s['subtitle'] else ''))
         if shown:
             box.selection_set(0)
-        count.configure(text=f'{len(shown)} of {len(songs)} songs')
+        counted()
+
+    def counted(*_):
+        picked = len(box.curselection())
+        count.configure(text=f'{len(shown)} of {len(songs)} songs' + (f', {picked} picked' if picked > 1 else '')
+                        + '  (Ctrl or Shift picks several)')
     text.trace_add('write', refresh)
+    box.bind('<<ListboxSelect>>', counted)
     out = {}
 
     def choose(key):
         sel = box.curselection()
         if sel:
-            out['v'] = (key, shown[sel[0]])
+            out['v'] = (key, [shown[i] for i in sel])
             win.destroy()
+
+    def pick_all():
+        box.selection_set(0, 'end')
+        counted()
     row = ttk.Frame(frm)
     row.pack(fill='x')
     ttk.Button(row, text='Close', command=win.destroy).pack(side='right')
     for label, key in reversed(actions):
         ttk.Button(row, text=label, command=lambda k=key: choose(k)).pack(side='right', padx=(0, 6))
+    ttk.Button(row, text='Select all', command=pick_all).pack(side='right', padx=(0, 6))
     ttk.Label(row, text='Songs from your copy of Ocarina Hero (ocarinahero.app)', foreground=theme.MUTED).pack(side='left')
     box.bind('<Double-Button-1>', lambda _e: choose(actions[0][1]))
     win.bind('<Return>', lambda _e: choose(actions[0][1]))
@@ -139,8 +152,9 @@ class Page(ttk.Frame):
 
         box, body = theme.section(page, 'Your MIDI songs')
         box.pack(fill='x', pady=(12, 0))
-        self.songs_hint = ttk.Label(body, text='Every MIDI file you play gets a button here. Right-click one to rename '
-                                    'it, choose its part, or delete the button (the file stays).',
+        self.songs_hint = ttk.Label(body, text='Every MIDI file or Ocarina Hero song you play gets a button here. '
+                                    'Right-click one to rename it, choose its part, or delete the button (the file '
+                                    'stays).',
                                     style='CardMuted.TLabel', justify='left')
         self.songs_hint.pack(anchor='w')
         self.songs_bar = theme.FlowBar(body, style='Card.TFrame')
@@ -156,6 +170,15 @@ class Page(ttk.Frame):
         ttk.Button(row, text='Choose folder...', command=self.choose_folder).pack(side='left', padx=(10, 0))
         ttk.Button(row, text='Rescan', command=self.show_folder).pack(side='left', padx=(6, 0))
         self.folder_hint = ttk.Label(body, text='', style='CardMuted.TLabel', justify='left')
+        find = ttk.Frame(body, style='Card.TFrame')
+        self.folder_find = find
+        ttk.Label(find, text='Search', style='Card.TLabel').pack(side='left')
+        self.folder_search = tk.StringVar()
+        ttk.Entry(find, textvariable=self.folder_search, width=30).pack(side='left', padx=(8, 0))
+        self.folder_count = ttk.Label(find, text='', style='CardMuted.TLabel')
+        self.folder_count.pack(side='left', padx=(10, 0))
+        theme.on_typing(self.folder_search, self.filter_folder)
+        self._folder_names = []
         self.folder_hint.pack(anchor='w', pady=(6, 0))
         self.folder_bar = theme.FlowBar(body, style='Card.TFrame')
         self.folder_bar.pack(fill='x', pady=(6, 0))
@@ -248,8 +271,12 @@ class Page(ttk.Frame):
         return (None if choice == 'all' else tuple(choice)), True
 
     def play_path(self, path, ask_part=False):
-        """Plays a MIDI file as written (its part kept or picked). True when it started."""
+        """Plays a MIDI file as written (its part kept or picked), or an Ocarina Hero song file. True when it started."""
         path = Path(path)
+        if path.suffix.lower() == '.json':
+            row = next((r for r in self.songs() if r['path'] == str(path)), {})
+            return self.play_hero_song({'path': str(path), 'title': row.get('name') or path.stem,
+                                        'bpm': row.get('bpm') or control_client.BPM})
         try:
             data = path.read_bytes()
             got = self._part(path, data, ask_part)
@@ -303,9 +330,10 @@ class Page(ttk.Frame):
         self.song_btns = [theme.pill(self.songs_bar, r['name'], command=lambda p=r['path']: self.play_path(p),
                                      kind=1 + i % 3, canvas_bg=theme.PANEL) for i, r in enumerate(rows)]
         for b, r in zip(self.song_btns, rows):
-            b.bind('<Button-3>', lambda e, row=r: self._menu(e, [('Rename...', lambda: self.rename(row)),
-                                                                 ('Choose part...', lambda: self.choose_part(row['path'])),
-                                                                 ('Delete', lambda: self.delete(row))]))
+            midi = not r['path'].lower().endswith('.json')       # (an Ocarina Hero song has one part)
+            b.bind('<Button-3>', lambda e, row=r, midi=midi: self._menu(e, [('Rename...', lambda: self.rename(row))]
+                   + ([('Choose part...', lambda: self.choose_part(row['path']))] if midi else [])
+                   + [('Delete', lambda: self.delete(row))]))
         self.songs_bar._width = 0
         self.songs_bar._layout(max(self.songs_bar.winfo_width(), 300))
 
@@ -364,6 +392,9 @@ class Page(ttk.Frame):
             self.folder_hint.configure(text='Pick a folder of MIDI files: each one gets a button. Right-click one to '
                                        'choose its part.')
             return
+        if control_client.ocarina_hero_songs_dir(folder):      # (a copy of Ocarina Hero: its songs, not MIDI files)
+            self._show_ocarina_hero(folder)
+            return
         try:
             files = sorted((p for p in Path(folder).iterdir() if p.suffix.lower() in MIDI_TYPES and p.is_file()),
                            key=lambda p: p.name.lower())
@@ -371,6 +402,7 @@ class Page(ttk.Frame):
             self.folder_hint.configure(text=f'That folder could not be read: {err}')
             return
         shown = files[:FOLDER_MAX]
+        self._folder_names = [p.stem.lower() for p in shown]
         self.folder_hint.configure(text=f'{len(files)} MIDI file{"s" * (len(files) != 1)}'
                                    + (f' (the first {FOLDER_MAX} shown)' if len(files) > FOLDER_MAX else '')
                                    + '. Right-click one to choose its part.')
@@ -378,6 +410,39 @@ class Page(ttk.Frame):
                                        kind=1 + i % 3, canvas_bg=theme.PANEL) for i, p in enumerate(shown)]
         for b, p in zip(self.folder_btns, shown):
             b.bind('<Button-3>', lambda e, p=p: self._menu(e, [('Choose part...', lambda: self.choose_part(p))]))
+        self._folder_done()
+
+    def _show_ocarina_hero(self, folder):
+        """The song folder is a copy of Ocarina Hero: a button for each of its songs (played from its melody)."""
+        try:
+            songs = control_client.ocarina_hero_list(folder)
+        except ValueError as err:
+            self.folder_hint.configure(text=str(err))
+            return
+        shown = songs[:FOLDER_MAX]
+        self._folder_names = [(s['title'] + ' ' + s['subtitle']).lower() for s in shown]
+        self.folder_hint.configure(text=f'{len(songs)} songs from your copy of Ocarina Hero'
+                                   + (f' (the first {FOLDER_MAX} shown)' if len(songs) > FOLDER_MAX else '') + '.')
+        self.folder_btns = [theme.pill(self.folder_bar, s['title'][:40], command=lambda s=s: self.play_hero_song(s),
+                                       kind=1 + i % 3, canvas_bg=theme.PANEL) for i, s in enumerate(shown)]
+        self._folder_done()
+
+    def _folder_done(self):
+        if self.folder_btns:
+            self.folder_find.pack(fill='x', pady=(6, 0), before=self.folder_bar)
+        else:
+            self.folder_find.pack_forget()
+        self.filter_folder()
+
+    def filter_folder(self):
+        """Shows only the folder's buttons whose name has every word typed in its Search box."""
+        words = self.folder_search.get().lower().split()
+        shown = 0
+        for button, name in zip(self.folder_btns, self._folder_names):
+            button._hidden = not all(w in name for w in words)
+            shown += not button._hidden
+        total = len(self.folder_btns)
+        self.folder_count.configure(text=f'{shown} of {total}' if words else '')
         self.folder_bar._width = 0
         self.folder_bar._layout(max(self.folder_bar.winfo_width(), 300))
 
@@ -397,16 +462,29 @@ class Page(ttk.Frame):
 
     def play_ocarina_hero(self):
         """An Ocarina Hero song (searched in your copy of it), played from its own melody at its own BPM."""
-        got = ask_ocarina_hero(self, [('Play', 'play')])
+        got = ask_ocarina_hero(self, [('Play', 'play'), ('Add to my songs', 'add')])
         if not got:
             return
-        song = got[1]
+        key, picked = got
+        if key == 'play':
+            picked = picked[:1]
+        known = {r['path'] for r in self.songs()}
+        new = [{'name': s['title'][:40], 'path': s['path'], 'bpm': s['bpm']} for s in picked if s['path'] not in known]
+        if new:
+            self._keep(self.songs() + new)
+        if key == 'play':
+            self.play_hero_song(picked[0])
+        else:
+            self.note.configure(text=f'Added {len(new)} song{"s" * (len(new) != 1)} to Your MIDI songs'
+                                + (f' ({len(picked) - len(new)} were there already).' if len(new) < len(picked) else '.'))
+
+    def play_hero_song(self, song):
         try:
             _notes, melody = control_client.ocarina_hero_file(song['path'])
         except (OSError, ValueError, KeyError) as err:
             self.note.configure(text=f'Could not read that song: {err}')
-            return
-        self._play(control_client.melody_events(melody, song['bpm']), song['title'])
+            return False
+        return self._play(control_client.melody_events(melody, song['bpm']), song['title'])
 
     def speed(self):
         try:

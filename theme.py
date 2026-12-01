@@ -570,8 +570,10 @@ class FlowBar(ttk.Frame):
                 style = ''
             current = None
             used = 0
+            self.update_idletasks()               # (once for every button's size: per button it re-lays out the page)
             for child in kids:
-                child.update_idletasks()
+                if getattr(child, '_hidden', False):          # (left out by a search)
+                    continue
                 w = max(child.winfo_reqwidth(), 1) + 8
                 if current is None or (used and used + w > width):
                     current = ttk.Frame(self, style=style) if style else ttk.Frame(self)
@@ -867,6 +869,18 @@ def watch_wrap(frame, labels):
         fit(type('E', (), {'width': frame.winfo_width()})())
     except tk.TclError:
         pass
+
+
+def on_typing(var, run, wait=250):
+    """Runs run() once typing in var's box pauses for wait ms (a search over many buttons is not redone per key)."""
+    job = []
+
+    def later(*_):
+        widget = var._root
+        if job:
+            widget.after_cancel(job.pop())
+        job.append(widget.after(wait, run))
+    var.trace_add('write', later)
 
 
 def pill(parent, text, command=None, kind=0, state='normal', canvas_bg=None):

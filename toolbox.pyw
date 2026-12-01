@@ -1663,15 +1663,37 @@ def main():
     if '--selftest' in sys.argv:      # open every page, switch the Settings tabs, close: nothing is written
         seen = []
 
+        small = []
+
         def visit(name):
             box.show(name)
             seen.append(name)
+            check(name)
+
+        def check(name):     # (every button on the page drawn at a real size: an empty box or a 1-pixel one is a bug)
+            root.update_idletasks()      # (drawing only: update() would run the other steps' timers in here)
+            stack = [root]
+            while stack:
+                w = stack.pop()
+                stack.extend(w.winfo_children())
+                if isinstance(w, theme.PillButton) and w.winfo_viewable() and (w.winfo_width() <= 20 or
+                                                                               w.winfo_height() <= 15):
+                    small.append(f'{name}: {getattr(w, "text", w)} {w.winfo_width()}x{w.winfo_height()}')
+                elif isinstance(w, theme.PillButton) and w.winfo_viewable():
+                    # (drawn under another widget of the same row: the empty boxes of PR #6's first layout)
+                    top = root.winfo_containing(w.winfo_rootx() + w.winfo_width() // 2,
+                                                w.winfo_rooty() + w.winfo_height() // 2)
+                    if top is not None and top is not w and getattr(top, 'master', None) is w.master:
+                        small.append(f'{name}: {getattr(w, "text", w)} is under {top.winfo_class()}')
 
         def done():
             print('pages:', seen, '| showing:', box.page, '| title:', root.title(),
                   '| settings:', [box.book.tab(t, 'text') for t in box.book.tabs()],
                   '| mods listed:', len(box.mods.mods),
-                  '| save file:', box.saves.save_file.path if box.saves.save_file else None)
+                  '| save file:', box.saves.save_file.path if box.saves.save_file else None,
+                  '| buttons too small:', small or 'none')
+            for job in root.tk.splitlist(root.tk.call('after', 'info')):    # (pages' timers, the Cheats poll among
+                root.tk.call('after', 'cancel', job)                        #  them: not after the window is gone)
             root.destroy()
         root.report_callback_exception = lambda *a: (print('ERROR', a[1]), root.destroy())
         root.after(200, lambda: visit('saves'))
@@ -1682,7 +1704,8 @@ def main():
         root.after(1200, lambda: visit('banana'))
         root.after(1400, lambda: visit('home'))
         root.after(1600, lambda: visit('mods'))
-        root.after(1900, done)
+        root.after(1800, lambda: visit('cheats'))
+        root.after(2200, done)
     root.mainloop()
 
 

@@ -348,8 +348,9 @@ def apply(root, reload=True):
                                      ('active', mix(GOLD, '#ffffff', 0.18))],
           foreground=[('disabled', DIM), ('pressed', ink), ('active', ink)],
           bordercolor=[('disabled', BORDER), ('active', GOLD)])
-    s.configure('Card.TFrame', background=PANEL, bordercolor=BORDER, relief='solid', borderwidth=1,
-                lightcolor=PANEL, darkcolor=PANEL)
+    # (no border: RoundCard draws the card's outline; this style is also every row inside a card, and a border here
+    #  drew a square box around each of them)
+    s.configure('Card.TFrame', background=PANEL, relief='flat', borderwidth=0, lightcolor=PANEL, darkcolor=PANEL)
     s.configure('Card.TLabel', background=PANEL, foreground=TEXT)
     s.configure('CardMuted.TLabel', background=PANEL, foreground=MUTED)
     s.configure('CardTitle.TLabel', background=PANEL, foreground=TEXT, font=(FAMILY, 10, 'bold'))
@@ -543,7 +544,11 @@ class FlowBar(ttk.Frame):
         self._laying = True
         try:
             rows = getattr(self, '_rows', [])
-            kids = [c for c in self.winfo_children() if c not in rows and c.winfo_exists()]
+            # (in the order they were added: winfo_children follows the drawing order, which raising them changes)
+            now = [c for c in self.winfo_children() if c not in rows and c.winfo_exists()]
+            kids = [c for c in getattr(self, '_order', []) if c in now]
+            kids += [c for c in now if c not in kids]
+            self._order = kids
             for child in kids:
                 try:
                     child.pack_forget()
@@ -574,6 +579,9 @@ class FlowBar(ttk.Frame):
                     self._rows.append(current)
                     used = 0
                 child.pack(in_=current, side='left', padx=(0, 8), pady=4)
+                # (the row was made after the button, so it is drawn on top of it: raise the button over it. Tk's
+                #  raise, as a canvas's own lift() moves its drawings, not the widget)
+                child.tk.call('raise', child._w, current._w)
                 used += w
             self.update_idletasks()
         finally:

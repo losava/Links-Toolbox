@@ -23,16 +23,34 @@ STATUS = {
 }
 
 
+UNIX = hasattr(socket, 'AF_UNIX')
+
+
+def dial(server):
+    """cc.connect where there are Unix sockets; on Windows the same Link over the fake bridge's TCP port."""
+    if UNIX:
+        return cc.connect(server.path)
+    sock = socket.create_connection(server.path, timeout=2)
+    sock.settimeout(None)
+    return cc.Link(sock.makefile('rwb', buffering=0))
+
+
 class FakeBridge(threading.Thread):
-    """Speaks the bridge's newline JSON on a Unix socket, then can drop the client."""
+    """Speaks the bridge's newline JSON on a Unix socket (Windows, which has none: a local TCP port, as the
+    named pipe needs the Win32 API), then can drop the client."""
 
     def __init__(self, path):
         super().__init__(daemon=True)
         self.path = path
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        if os.path.exists(path):
-            os.remove(path)
-        self.sock.bind(path)
+        if UNIX:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            if os.path.exists(path):
+                os.remove(path)
+            self.sock.bind(path)
+        else:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.sock.bind(('127.0.0.1', 0))
+            self.path = self.sock.getsockname()
         self.sock.listen(1)
         self.alive = True
         self.drop_after = 0
@@ -145,7 +163,7 @@ def test_fake_pipe_and_reconnect():
     server = FakeBridge(path)
     server.start()
     try:
-        link = cc.connect(path)
+        link = dial(server)
         got = link.call('status')
         assert got['ok'] and got['game']['life'] == 12
         listed = link.call('teleport')
@@ -171,7 +189,7 @@ def test_fake_pipe_and_reconnect():
                 raise AssertionError('a dropped bridge still answered')
         link.close()
         server.drop_after = 0
-        again = cc.connect(path)
+        again = dial(server)
         assert again.call('status')['state'] == 'play'
         again.close()
     finally:

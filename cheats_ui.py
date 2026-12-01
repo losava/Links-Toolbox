@@ -51,8 +51,11 @@ class Page(ttk.Frame):
         warp, warp_body = theme.section(self, 'Warp')
         warp.pack(fill='both', expand=True, padx=16, pady=(12, 0))
         self.list = tk.Listbox(warp_body, height=8, activestyle='none', exportselection=False,
-                               background=theme.PANEL, foreground=theme.TEXT, selectbackground=theme.SELECT,
-                               selectforeground=theme.TEXT, highlightthickness=0, borderwidth=0, font=theme.FONT)
+                               background=theme.FIELD, foreground=theme.TEXT, selectbackground=theme.SELECT,
+                               selectforeground=theme.TEXT, highlightthickness=1, highlightbackground=theme.BORDER,
+                               highlightcolor=theme.BORDER, borderwidth=0, font=theme.FONT)
+        self.list.insert('end', '  Connect to the game to list the places you can warp to.')
+        self.list.itemconfigure(0, foreground=theme.MUTED)
         self.list.pack(fill='both', expand=True, pady=(0, 8))
         actions = theme.FlowBar(warp_body, style='Card.TFrame')
         actions.pack(fill='x')
@@ -120,9 +123,10 @@ class Page(ttk.Frame):
 
     def warp(self):
         picked = self.list.curselection()
-        if not picked or not self.link:
+        rows = getattr(self, '_destinations', None) or []
+        if not picked or not self.link or picked[0] >= len(rows):     # (the hint line before the list comes in)
             return
-        row = self._destinations[picked[0]]
+        row = rows[picked[0]]
         self._ask('teleport', to=row.get('index'))
 
     def switch_age(self):

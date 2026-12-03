@@ -419,10 +419,14 @@ def test_ocarina_hero():
     late = midi_out.for_steppers([(0, 0x90, 60, 100), (0.5, 0x90, 62, 100), (0.6, 0x80, 60, 0), (1, 0x80, 62, 0)],
                                  motors=1, clean=None)
     assert [(t, st) for t, st, _p, _v in late] == [(0, 0x90), (0.5, 0x90), (1, 0x80)], late
-    # the motors' clean notes: the song moves as a whole onto them (Song of Storms' D F D^ off the rough D4)
+    # the motors' clean notes: the song moves as a whole onto them (Song of Storms' D F D^ off a rough D4, here made
+    # rough on purpose: the owner's box measures D4 clean, so there it plays as written)
     storms = cc.notes_events(cc.parse_notes('D F D^ D F D^'), 150)
-    played = [p for _t, st, p, _v in midi_out.for_steppers(storms) if st & 0xF0 == 0x90]
-    assert all(p in midi_out.STEPPER_CLEAN for p in played) and played[:3] == [65, 68, 77], played   # (up 3: off D4)
+    rough_d4 = frozenset(range(36, 84)) - {61, 62, 63, 64}
+    played = [p for _t, st, p, _v in midi_out.for_steppers(storms, clean=rough_d4) if st & 0xF0 == 0x90]
+    assert all(p in rough_d4 for p in played) and played[:3] == [65, 68, 77], played         # (up 3: off D4)
+    real = [p for _t, st, p, _v in midi_out.for_steppers(storms) if st & 0xF0 == 0x90]
+    assert all(p in midi_out.STEPPER_CLEAN for p in real), real
     assert played[1] - played[0] == 3 and played[2] - played[0] == 12                      # (the tune is kept)
     assert midi_out.song_shift([70, 72, 75]) == 0                                           # (already clean: stays)
     assert midi_out.song_shift([]) == 0
@@ -431,8 +435,9 @@ def test_ocarina_hero():
         got = [p for _t, st, p, _v in midi_out.for_steppers(cc.notes_events(cc.parse_notes(notes))) if st & 0xF0 == 0x90]
         assert all(p in midi_out.STEPPER_CLEAN for p in got), (_name, got)
     # a rough note left after the move goes to its nearest clean octave; one with no clean octave stays in range
-    assert midi_out.fit_pitch(62, 36, 83, midi_out.STEPPER_CLEAN) == 74        # (D4 -> D5)
-    assert midi_out.fit_pitch(24, 36, 83, midi_out.STEPPER_CLEAN) == 48        # (C1 -> C2 is rough -> C3)
+    rough = rough_d4 - {36, 50}                                                # (D4, D3 and C2 rough, on purpose)
+    assert midi_out.fit_pitch(62, 36, 83, rough) == 74                         # (D4 -> D5)
+    assert midi_out.fit_pitch(24, 36, 83, rough) == 48                         # (C1 -> C2 is rough -> C3)
     assert midi_out.fit_pitch(62, 36, 83, frozenset()) == 62
     assert cc.fit_pitches([86, 88, 74]) == [74, 76, 62] and cc.fit_pitches([40]) == [64]
     assert set(cc.OCARINA_PITCH) == set(range(60, 77))

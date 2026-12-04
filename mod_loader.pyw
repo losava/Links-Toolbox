@@ -417,6 +417,85 @@ def write_mods_list(on_folders, game=None):
             lines.append(json.dumps(rest, indent=2)[1:-1].strip('\n'))
         lines.append('}')
         path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    write_profile_list(names, game)
+
+
+def write_profile_list(names, game=None):
+    """Longshot with the Mod API (nightly-1007 and later) reads its mods' order and switches only from the profile's
+    profile.json "mods" list, and a mod new in the profile's mods folder starts off. The toolbox's mods go there, on,
+    in its order, after the player's own entries (lower in the list wins, so ~Merged Packs and ~Size Table stay last).
+    Its entries carry made_by, so the ones of mods now off or gone are taken out; every other entry and key is kept.
+    Code patches go in only from a Longshot mod (a folder with mod.toml): each mod that is on with exefs patches is
+    imported by Longshot's own `mod import` (again when its patches changed), and the import's entry follows the
+    toolbox's switch (kept when off, so its accepted warning still holds)."""
+    import json
+    profile = nxsave.longshot_profile(Path(game or GAME))
+    path = profile / 'profile.json' if profile else None
+    if not path or not path.is_file():
+        return
+    code = [n for n in names if _patch_files(MODS / n)]
+    have = _imported_mods(profile)
+    version = nxsave.launcher_version_of(Path(game or GAME))
+    for n in code:
+        old = _patch_files(have[n][1]) if n in have else []
+        new = _patch_files(MODS / n)
+        if ([f.name for f in old] != [f.name for f in new] or
+                not all(f.read_bytes() == g.read_bytes() for f, g in zip(old, new))) and version:
+            import_code_mod(version / 'Longshot.exe', profile, MODS / n)
+    if code:
+        have = _imported_mods(profile)
+    code_ids = {have[n][0] for n in code if n in have}
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return
+    if not isinstance(doc, dict) or doc.get('v', 1) != 1 or not isinstance(doc.get('mods', []), list):
+        return        # (a newer format, or a list the game can't read: not written over)
+    ids = {f'local/{n}' for n in names}
+    keep = []
+    for e in doc.get('mods', []):
+        if isinstance(e, dict) and e.get('id') in code_ids:
+            e.update(on=True, made_by=PROFILE_MARK, code=True)
+        elif isinstance(e, dict) and e.get('made_by') == PROFILE_MARK and e.get('code'):
+            e['on'] = False
+        elif isinstance(e, dict) and (e.get('made_by') == PROFILE_MARK or e.get('id') in ids):
+            continue
+        keep.append(e)
+    doc['mods'] = keep + [{'id': f'local/{n}', 'path': f'mods/{n}', 'on': True, 'made_by': PROFILE_MARK} for n in names]
+    new = path.with_name('profile.json.new')
+    new.write_text(json.dumps(doc, indent=2) + '\n', encoding='utf-8')
+    os.replace(new, path)
+
+
+def _patch_files(folder):
+    """A mod folder's code patches (exefs .ips / .pchtxt), sorted."""
+    ex = Path(folder) / 'exefs'
+    return sorted(f for f in ex.iterdir() if f.is_file() and f.suffix.lower() in ('.ips', '.pchtxt')) if ex.is_dir() else []
+
+
+def _imported_mods(profile):
+    """{name: (id, folder)} of the profile's Longshot mods (folders with mod.toml), by the name in their mod.toml."""
+    import tomllib
+    out = {}
+    for d in (Path(profile) / 'mods').iterdir() if (Path(profile) / 'mods').is_dir() else []:
+        try:
+            t = tomllib.loads((d / 'mod.toml').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(t.get('name'), str) and isinstance(t.get('id'), str):
+            out[t['name']] = (t['id'], d)
+    return out
+
+
+def import_code_mod(exe, profile, folder):
+    """Longshot's own import of an emulator mod (its patches as they are) into a Longshot mod in the profile, on; the
+    player accepts its warning in the game's Mods tab. Quietly nothing on a Longshot without `mod import`."""
+    try:
+        subprocess.run([str(exe), '--profile', str(profile), '--output', 'json', 'mod', 'import', str(folder)],
+                       capture_output=True, text=True, timeout=120, encoding='utf-8', errors='replace',
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def play_command(exe, older=None):

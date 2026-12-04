@@ -94,6 +94,42 @@ def test_update_notice():
     print('ok update')
 
 
+def test_shared_saves_leave_longshot():
+    """Shared saves link Triforce alone; a Longshot save folder linked before becomes its own folder again with a
+    copy of the shared saves (its sandbox refuses links). Fake folders in a temp folder only."""
+    import tempfile
+    import builds
+    import nxsave
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        shared, tri, prof, data = t / 'shared', t / 'tri', t / 'prof', t / 'roaming'
+        (shared / 'save').mkdir(parents=True)
+        (shared / 'save' / 'slot.sav').write_text('x')
+        (tri / 'user').mkdir(parents=True)
+        (prof / 'mods').mkdir(parents=True)
+        nxsave.make_link(prof / 'saves', shared)
+        nxsave.make_link(data, shared)
+        saved = (nxsave.all_game_dirs, nxsave.longshot_profile, builds.longshot_data, nxsave.load_settings,
+                 builds.is_main)
+        nxsave.all_game_dirs = lambda: [('Triforce', tri), ('Longshot', t / 'game')]
+        nxsave.longshot_profile = lambda _g: prof
+        builds.longshot_data = lambda: data
+        nxsave.load_settings = lambda: {'shared_saves': str(shared)}
+        builds.is_main = lambda _g: True
+        try:
+            assert [label for label, _p in builds.save_places(longshot=False)] == ['Triforce']
+            assert builds.ensure_save_links() == ['Triforce']
+            assert nxsave.is_link(tri / 'user')
+            for place in (prof / 'saves', data):
+                assert not nxsave.is_link(place) and (place / 'save' / 'slot.sav').read_text() == 'x', place
+            assert (shared / 'save' / 'slot.sav').is_file()
+        finally:
+            (nxsave.all_game_dirs, nxsave.longshot_profile, builds.longshot_data, nxsave.load_settings,
+             builds.is_main) = saved
+            if nxsave.is_link(tri / 'user'):
+                nxsave.remove_link(tri / 'user')
+
+
 if __name__ == '__main__':
     test_builds_skip_missing()
     test_library_selection()
@@ -101,3 +137,4 @@ if __name__ == '__main__':
     test_launcher_button()
     test_update_notice()
     print('ok')
+    test_shared_saves_leave_longshot()

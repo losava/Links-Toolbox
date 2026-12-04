@@ -226,27 +226,28 @@ def longshot_data():
     return nxsave.longshot_data()
 
 
-def save_places():
-    """[(label, user folder)] of every place a game keeps its saves in that can be shared."""
-    out, seen = [], set()
+def save_places(longshot=True):
+    """[(label, user folder)] of every place a game keeps its saves in that can be shared. longshot=False: Triforce's
+    alone (Longshot from nightly-1047 runs its game in a sandbox that refuses folder links, so it no longer starts
+    with its saves linked)."""
+    out, seen, found = [], set(), False
 
     def add(label, p):
         key = os.path.normcase(os.path.abspath(str(p)))
         if key not in seen:
             seen.add(key)
             out.append((label, Path(p)))
-    longshot = False
     for app, game in nxsave.all_game_dirs():
         if app == 'Triforce':
             add('Triforce' + ('' if is_main(game) else f' ({Path(game).name})'), Path(game) / 'user')
-        elif app == 'Longshot':
-            longshot = True
+        elif app == 'Longshot' and longshot:
+            found = True
             profile = nxsave.longshot_profile(game)
             if profile:     # (the new launcher's build plays a profile: its saves are in <profile>\saves\save)
                 add(f'Longshot profile {profile.name}', profile / 'saves')
             else:
                 add(f'Longshot build {Path(game).name}', Path(game) / 'user')
-    if longshot or longshot_data().exists():
+    if longshot and (found or longshot_data().exists()):
         add('Longshot (its launcher)', longshot_data())
     return out
 
@@ -314,7 +315,7 @@ def start_sharing_saves(shared, source):
     """Turns the shared saves on: every save is backed up, the shared folder starts from source (a user folder, or the
     shared folder itself when it has saves already), and every place is linked to it."""
     shared = Path(shared)
-    places = save_places()
+    places = save_places(longshot=False)
     backup = backup_saves(places + ([('Shared folder (before)', shared)] if shared.is_dir() else []))
     shared.mkdir(parents=True, exist_ok=True)
     if not same(source, shared):
@@ -341,12 +342,17 @@ def start_sharing_saves(shared, source):
 
 
 def ensure_save_links():
-    """Shared saves on: new builds' user folders are linked too. Returns the places linked now."""
+    """Shared saves on: new builds' user folders are linked too, and Longshot's links of before are made its own
+    folders again, with a copy of the shared saves (its sandbox refuses them). Returns the places linked now."""
     shared = nxsave.load_settings().get('shared_saves')
     if not shared:
         return []
-    done = []
     for label, place in save_places():
+        if label.startswith('Longshot') and nxsave.is_link(place) and same(nxsave.link_target(place), shared):
+            nxsave.remove_link(place)
+            shutil.copytree(shared, place, dirs_exist_ok=True)
+    done = []
+    for label, place in save_places(longshot=False):
         try:
             if link_place(place, shared):
                 done.append(label)

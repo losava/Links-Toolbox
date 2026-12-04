@@ -1285,11 +1285,13 @@ class Toolbox:
         if saves:
             import builds
             n = sum(1 for _l, p in builds.save_places() if nxsave.is_link(p))
-            self.saves_label['text'] = (f'On: {saves}\nTriforce and Longshot use the same saves ({n} place'
-                                        f'{"s" if n != 1 else ""} linked).')
+            self.saves_label['text'] = (f'On: {saves}\nYour Triforce builds use the same saves ({n} place'
+                                        f'{"s" if n != 1 else ""} linked). Longshot keeps its own: its game refuses '
+                                        'linked folders.')
         else:
-            self.saves_label['text'] = ('Off: Triforce and Longshot each keep their own saves (Longshot builds already '
-                                        'share theirs). On: one "user" folder for both. NX2navi is left out.')
+            self.saves_label['text'] = ('Off: each Triforce build keeps its own saves. On: one "user" folder for all '
+                                        'of them. Longshot keeps its own (its game refuses linked folders); NX2navi '
+                                        'is left out.')
         self.share_saves_btn['state'] = 'disabled' if saves else 'normal'
         self.unshare_saves_btn['state'] = 'normal' if saves else 'disabled'
 
@@ -1367,7 +1369,7 @@ class Toolbox:
             messagebox.showwarning('Shared saves', f'Close {busy_game} first: a running game writes the saves.',
                                    parent=self.root)
             return
-        places = builds.save_places()
+        places = builds.save_places(longshot=False)
         if len(places) < 2:
             messagebox.showinfo('Shared saves', 'Only one place with saves was found, so there is nothing to share.',
                                 parent=self.root)
@@ -1384,7 +1386,7 @@ class Toolbox:
         win.resizable(False, False)
         frm = ttk.Frame(win, padding=16)
         frm.pack(fill='both', expand=True)
-        ttk.Label(frm, text='One saves folder for Triforce and Longshot', font=(theme.FAMILY, 11, 'bold')).pack(
+        ttk.Label(frm, text='One saves folder for your Triforce builds', font=(theme.FAMILY, 11, 'bold')).pack(
             anchor='w')
         ttk.Label(frm, text=f'Their "user" folders become links to\n  {shared}\n\nWhose saves should it start from? '
                             'The others are NOT mixed in or deleted: they are kept as they are, renamed '
@@ -1415,7 +1417,7 @@ class Toolbox:
         import busy
         try:
             linked, failed, backup = busy.run(self.root, f'Setting up the shared saves from {label}:\nbacking every '
-                                              'save up, then linking Triforce and Longshot to it...',
+                                              'save up, then linking Triforce to it...',
                                               lambda: builds.start_sharing_saves(shared, source))
         except OSError as err:
             messagebox.showerror('Shared saves', f'It could not be set up:\n{err}\n\nYour saves were backed up first, '

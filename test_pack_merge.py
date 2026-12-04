@@ -622,7 +622,82 @@ def test_nup_index():
     print('ok game files read from a .nup')
 
 
+def test_profile_list():
+    """The Mod API's list (profile.json "mods"): the toolbox's mods on, in its order, after the player's entries; the
+    toolbox's old entries out; every other entry and key kept. A fake profile only."""
+    import json
+    mod_loader = load_pyw('mod_loader')
+    with tempfile.TemporaryDirectory() as tmp:
+        prof, mods = Path(tmp) / 'profile', Path(tmp) / 'mods'
+        (mods / '~Merged Packs').mkdir(parents=True)
+        prof.mkdir()
+        (prof / 'profile.json').write_text(json.dumps({'v': 1, 'name': 'Default', 'licenses': {'nvidia': 'x'}, 'mods': [
+            {'id': 'mooki/heart-tracker', 'version': '1.0.0', 'hash': 'h', 'on': True, 'granted': ['net']},
+            {'id': 'local/Gone', 'path': 'mods/Gone', 'on': True, 'made_by': mod_loader.PROFILE_MARK},
+            {'id': 'local/01-A', 'path': 'mods/01-A', 'on': False, 'copied': True}]}), encoding='utf-8')
+        old = mod_loader.MODS, nxsave.longshot_profile
+        mod_loader.MODS, nxsave.longshot_profile = mods, lambda _game: prof
+        try:
+            mod_loader.write_profile_list(['01-A', '07-Auto Jump', '~Merged Packs'], Path(tmp) / 'game')
+        finally:
+            mod_loader.MODS, nxsave.longshot_profile = old
+        doc = json.loads((prof / 'profile.json').read_text(encoding='utf-8'))
+        assert doc['name'] == 'Default' and doc['licenses'] == {'nvidia': 'x'}, doc
+        assert [e['id'] for e in doc['mods']] == ['mooki/heart-tracker', 'local/01-A', 'local/07-Auto Jump',
+                                                  'local/~Merged Packs'], doc['mods']
+        assert doc['mods'][0]['granted'] == ['net']
+        assert all(e['on'] and e['path'] == 'mods/' + e['id'][6:] and 'copied' not in e for e in doc['mods'][1:])
+        assert not (prof / 'profile.json.new').exists()
+    print('ok profile.json mod list')
+
+
+def test_code_mods():
+    """A mod with exefs patches is imported once (again when they change); its import's entry follows the switch and
+    stays when off. Longshot's import faked on a fake profile."""
+    import json
+    mod_loader = load_pyw('mod_loader')
+    with tempfile.TemporaryDirectory() as tmp:
+        prof, mods = Path(tmp) / 'profile', Path(tmp) / 'mods'
+        (mods / '07-Auto Jump' / 'exefs').mkdir(parents=True)
+        (mods / '07-Auto Jump' / 'exefs' / 'auto-jump.pchtxt').write_text('@nsobid-X\n', encoding='utf-8')
+        (prof / 'mods').mkdir(parents=True)
+        (prof / 'profile.json').write_text(json.dumps({'v': 1, 'mods': []}), encoding='utf-8')
+        calls = []
+
+        def fake_import(exe, profile, folder):       # what `Longshot.exe mod import` does
+            calls.append(folder.name)
+            d = profile / 'mods' / 'local~07-auto-jump'
+            shutil.rmtree(d, ignore_errors=True)
+            shutil.copytree(folder / 'exefs', d / 'exefs')
+            (d / 'mod.toml').write_text(f'id = "local/07-auto-jump"\nname = "{folder.name}"\npermissions = ["exefs"]\n',
+                                        encoding='utf-8')
+            doc = json.loads((profile / 'profile.json').read_text(encoding='utf-8'))
+            if not any(e['id'] == 'local/07-auto-jump' for e in doc['mods']):
+                doc['mods'].append({'id': 'local/07-auto-jump', 'path': 'mods/local~07-auto-jump', 'on': True})
+            (profile / 'profile.json').write_text(json.dumps(doc), encoding='utf-8')
+        saved = mod_loader.MODS, nxsave.longshot_profile, nxsave.launcher_version_of, mod_loader.import_code_mod
+        mod_loader.MODS, nxsave.longshot_profile = mods, lambda _game: prof
+        nxsave.launcher_version_of, mod_loader.import_code_mod = lambda _game: Path(tmp), fake_import
+        entry = lambda: next(e for e in json.loads((prof / 'profile.json').read_text(encoding='utf-8'))['mods']
+                             if e['id'] == 'local/07-auto-jump')
+        try:
+            mod_loader.write_profile_list(['07-Auto Jump'], Path(tmp) / 'game')
+            assert calls == ['07-Auto Jump'] and entry()['on'] and entry()['code'], (calls, entry())
+            mod_loader.write_profile_list(['07-Auto Jump'], Path(tmp) / 'game')
+            assert calls == ['07-Auto Jump'], calls              # (the same patches: not imported again)
+            mod_loader.write_profile_list([], Path(tmp) / 'game')
+            assert entry()['on'] is False, entry()               # (off, kept)
+            (mods / '07-Auto Jump' / 'exefs' / 'auto-jump.pchtxt').write_text('@nsobid-Y\n', encoding='utf-8')
+            mod_loader.write_profile_list(['07-Auto Jump'], Path(tmp) / 'game')
+            assert len(calls) == 2 and entry()['on'], (calls, entry())
+        finally:
+            mod_loader.MODS, nxsave.longshot_profile, nxsave.launcher_version_of, mod_loader.import_code_mod = saved
+    print('ok code mods imported and switched')
+
+
 def main():
+    test_profile_list()
+    test_code_mods()
     test_nup_index()
     test_sarc_writer()
     test_merge_members()

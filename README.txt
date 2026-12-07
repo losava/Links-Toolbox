@@ -17,6 +17,16 @@ on Longshot, the PC port (Triforce still works too). In one window it lets you:
 It brings its own Python (nothing else to install), and it never changes the game
 itself. It only touches your mods folder and your save files.
 
+NOTE: this tool will probably become obsolete. Longshot finally has mod
+support built in (its Mod API, since December 2026). Its launcher and in-game
+Mods tab now install mods, switch them on and off, set their order and build
+in code patches. Longshot is also starting to merge packs that change the same
+file and fix the size table, two jobs the toolbox did for you. Once Longshot's
+own mod support settles, you probably won't need this toolbox to load mods.
+I'll keep updating the toolbox anyway, because I like how it works. It still
+works with current Longshot builds, and some of its parts aren't in Longshot
+yet: the save editor, cheats, the GameBanana browser and the song players.
+
 
 -------------------------------------------------------------------------------
  GETTING STARTED

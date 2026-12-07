@@ -4,6 +4,9 @@
 
 **Mod loader and save editor for *The Legend of Zelda: Ocarina of Time* on [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot), the PC port** (still in development; see [Longshot](#longshot) below). It also works with Triforce, but I don't recommend it.
 
+> [!NOTE]
+> **This tool will probably become obsolete.** Longshot finally has mod support built in (its Mod API, since December 2026). Its launcher and in-game **Mods** tab now install mods, switch them on and off, set their order and build in code patches. Longshot is also starting to merge packs that change the same file and fix the size table, two jobs the toolbox did for you. Once Longshot's own mod support settles, you probably won't need this toolbox to load mods. I'll keep updating the toolbox anyway, because I like how it works. It still works with current Longshot builds, and some of its parts aren't in Longshot yet: the save editor, cheats, the GameBanana browser and the song players.
+
 One small Windows app for everything around the game:
 
 - **Find and install mods without leaving the app:** browse and search GameBanana's Ocarina of Time mods, and install one with a click. The toolbox remembers where each one came from and tells you when it has an update.

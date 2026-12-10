@@ -130,6 +130,17 @@ def test_shared_saves_leave_longshot():
                 nxsave.remove_link(tri / 'user')
 
 
+def test_new_game_program():
+    """nightly-1421 calls Longshot's game longshot-game.exe: still a Longshot game folder. A fake folder only."""
+    import tempfile
+    import nxsave
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / 'longshot-game.exe').write_bytes(b'')
+        assert nxsave.program(tmp, 'longshot.exe') == Path(tmp) / 'longshot-game.exe'
+        assert nxsave.apps_in(tmp) == ['Longshot'] and nxsave.is_game_dir(tmp)
+    print('ok longshot-game.exe')
+
+
 if __name__ == '__main__':
     test_builds_skip_missing()
     test_library_selection()
@@ -138,3 +149,4 @@ if __name__ == '__main__':
     test_update_notice()
     print('ok')
     test_shared_saves_leave_longshot()
+    test_new_game_program()

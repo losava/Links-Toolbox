@@ -295,7 +295,8 @@ class SaveFile:
 
 # ------------------------------------------------------------------------------------- the install's folders
 
-GAME_PROCESSES = ('Triforce.exe', 'TriforceSetup.exe', 'ocarina.exe', 'longshot.exe', 'LongshotLauncher.exe')
+GAME_PROCESSES = ('Triforce.exe', 'TriforceSetup.exe', 'ocarina.exe', 'longshot.exe', 'longshot-game.exe',
+                  'LongshotLauncher.exe')
 # the apps that play the game, by the program each puts in the game folder: Triforce; Longshot (another PC port, by
 # MagicBeanDev); NX2navi (the older launcher: its ocarina.exe; Triforce may have built into the same folder)
 APPS = (('Triforce', 'Triforce.exe'), ('Longshot', 'longshot.exe'), ('NX2navi', 'ocarina.exe'))
@@ -314,10 +315,12 @@ HOME = Path.home()
 
 def program(game, exe):
     """A game program in a folder: 'longshot.exe' on Windows; on Linux also 'longshot' (no .exe, a native build).
-    The new launcher's version folder (versions\\<v>\\Longshot.exe, its builder) is not a game."""
+    Longshot from nightly-1421 calls its game longshot-game.exe. The new launcher's version folder
+    (versions\\<v>\\Longshot.exe, its builder) is not a game."""
     if exe.lower() == 'longshot.exe' and is_launcher_version(game):
         return None
-    for name in (exe,) if WINDOWS else (exe[:-4] if exe.endswith('.exe') else exe, exe):
+    names = (exe, 'longshot-game.exe') if exe.lower() == 'longshot.exe' else (exe,)
+    for name in names if WINDOWS else [n for e in names for n in (e[:-4] if e.endswith('.exe') else e, e)]:
         p = Path(game) / name
         if p.is_file():
             return p
@@ -491,7 +494,10 @@ def profile_builds():
         return out
     for v in sorted(versions, key=lambda v: version_key(release_name(v), v), reverse=True):
         try:
-            out += sorted(b for b in (v / 'builds').iterdir() if b.is_dir() and program(b, 'longshot.exe'))
+            found = [(program(b, 'longshot.exe'), b) for b in (v / 'builds').iterdir() if b.is_dir()]
+            # (the newest build first: from nightly-1421 a version's build has a folder named by a hash, and the
+            # builds\default of before may stay beside it)
+            out += [b for exe, b in sorted((f for f in found if f[0]), key=lambda f: f[0].stat().st_mtime, reverse=True)]
         except OSError:
             pass
     return out
